@@ -31,10 +31,19 @@ export const AppSidebar = () => null;
 export const PageContextBar = () => null;
 export const WorkspaceShell = () => null;
 export const SetupFrame = () => null;
+export const previewImportForUser = mock.fn(async (userId: string, formData: FormData) => ({
+  ok: true,
+  data: { userId, hasFile: formData.has("file") },
+}));
+export const confirmImportForUser = mock.fn(async (userId: string) => ({
+  ok: true,
+  data: { userId },
+}));
 
 const overrides = new Map([
   ["@/lib/db", import.meta.url],
   ["@/lib/auth/options", import.meta.url],
+  ["@/lib/import/server", import.meta.url],
   ["next-auth", import.meta.url],
   ["next/navigation", import.meta.url],
   ["@/components/app-shell/app-sidebar", import.meta.url],
@@ -102,4 +111,60 @@ test("the real app and onboarding layouts preserve their setup decisions", async
     await assert.rejects(AppLayout(props), { message: "Redirect to /setup" });
     assert.equal((await OnboardingLayout(props)).type, SetupFrame);
   }
+});
+
+test("CSV import rejects unauthenticated and incomplete accounts before reading the body", async () => {
+  const [{ POST: preview }, { POST: confirm }] = await Promise.all([
+    import("../../app/api/import/preview/route"),
+    import("../../app/api/import/confirm/route"),
+  ]);
+  const setupError = "Complete account setup before importing transactions.";
+
+  for (const [userId, status, error] of [
+    [null, 401, "Unauthorized"],
+    ["missing-user", 401, "Unauthorized"],
+    ["user-b", 403, setupError],
+    ["legacy-user", 403, setupError],
+  ] as const) {
+    sessionUserId = userId;
+    for (const [endpoint, post] of [["preview", preview], ["confirm", confirm]] as const) {
+      const request = new Request(`https://cashcontour.test/api/import/${endpoint}`, {
+        method: "POST",
+        body: "Unread request body",
+      });
+      const response = await post(request);
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), { ok: false, error });
+      assert.equal(request.bodyUsed, false);
+    }
+  }
+
+  assert.equal(previewImportForUser.mock.callCount(), 0);
+  assert.equal(confirmImportForUser.mock.callCount(), 0);
+});
+
+test("both CSV import routes use the completed account's authenticated identity", async () => {
+  const [{ POST: preview }, { POST: confirm }] = await Promise.all([
+    import("../../app/api/import/preview/route"),
+    import("../../app/api/import/confirm/route"),
+  ]);
+  sessionUserId = "user-a";
+  const formData = new FormData();
+  formData.set("file", new File(["localDate,type,category,amount"], "fixture.csv"));
+  formData.set("userId", "user-b");
+  const previewResponse = await preview(new Request("https://cashcontour.test/api/import/preview", {
+    method: "POST",
+    body: formData,
+  }));
+  assert.equal(previewResponse.status, 200);
+  assert.deepEqual(await previewResponse.json(), { ok: true, data: { userId: "user-a", hasFile: true } });
+
+  const confirmResponse = await confirm(new Request("https://cashcontour.test/api/import/confirm", {
+    method: "POST",
+    body: JSON.stringify({ userId: "user-b" }),
+  }));
+  assert.equal(confirmResponse.status, 200);
+  assert.deepEqual(await confirmResponse.json(), { ok: true, data: { userId: "user-a" } });
+  assert.equal(previewImportForUser.mock.callCount(), 1);
+  assert.equal(confirmImportForUser.mock.callCount(), 1);
 });

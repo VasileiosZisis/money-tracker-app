@@ -42,11 +42,12 @@ empty and upgrade migration replay and all 33 mobile suite cases on
 disposable PostgreSQL 17.12, then completed teardown.
 [Task 5D.3B.3C](MOBILE_POSTGRES_VERIFICATION.md#task-5d3b3c-results)
 passed web-only migration replay and all 11 web Prisma cases on a separate
-fixture and verified teardown. An independent main-based release candidate
-requires separate approval. Prisma migration bookkeeping, production pool
-behavior, packet-level interruption, the intended pooler and deployment
-verification remain open. Both mobile migrations remain unapplied to
-application databases and the mobile authentication API stays disabled.
+fixture and verified teardown. The [independent web remediation](MOBILE_DATABASE_TRANSACTION_SAFETY.md#independent-web-remediation-release-plan)
+shipped on `main` at `7551a6f756cf0fe7abd329e51c48f05965833a97` and is integrated
+into `mobile-dev`. The intended mobile pooler, deployed mobile API ingress and
+the signed Android end-to-end account flow still need verification. Both
+mobile migrations remain unapplied to application databases and the mobile
+authentication API stays disabled.
 Signed physical iOS verification remains mandatory before iOS release.
 
 ## Architecture And Scope
@@ -75,8 +76,10 @@ locked safeguards live in the [Product Spec](PRODUCT_SPEC.md) and
 
 1. **Complete.** Close Android authentication verification after the
    signed-device proof, 14 automated proof tests, mobile lint, and typecheck pass.
-2. Implement the shared mobile authentication backend and account/setup gate,
-   then the shared financial read and write APIs.
+2. Connect the existing authentication backend to the signed Android app.
+   An existing CashContour user can sign in and see their real account profile,
+   currency, time zone and setup status on an isolated non-production API.
+   Complete this account flow before adding financial read and write screens.
 3. Deliver the shared app's dashboard, transactions, and expense flow and
    verify the internal MVP on Android.
 4. When a physical iPhone and Apple Developer Program access are available,
@@ -585,11 +588,11 @@ services into [versioned HTTP endpoints](MOBILE_AUTH_API.md) and adds the
 reusable bearer guard. Task 5D.3A confirmed the installed late-start
 transaction leak. Task 5D.3B.1 aligns Prisma on `7.10.1` with the released
 late-start rollback fix. Task 5D.3B.2 adds the separate mobile executor,
-and Task 5D.3B.3 verifies database and pool safety. The
-[independent web remediation plan](MOBILE_DATABASE_TRANSACTION_SAFETY.md#independent-web-remediation-release-plan)
-keeps production authorization separate from mobile work.
-Task 5E covers PostgreSQL integration and security verification. Keep the API
-disabled until its operational gates are met.
+and Task 5D.3B.3 verifies the direct PostgreSQL baseline. The
+[independent web remediation release](MOBILE_DATABASE_TRANSACTION_SAFETY.md#independent-web-remediation-release-plan)
+is complete. Task 5E reuses the direct results and covers the remaining mobile
+pooler, deployed ingress and security verification. Keep API activation separate
+from development and from the completed web release.
 
 - **Objective and dependency** — Add shared Google identity exchange and
   device credentials after the preferences seam and Android proof closure.
@@ -630,6 +633,28 @@ disabled until its operational gates are met.
   and on signed iOS before its release.
 - **Risk** — A delayed refresh, cached profile, or app link can bypass UI
   gating if treated as authorization. Validate state again on each API call.
+
+For the first Android account flow, reuse the published Google sign-in proof,
+challenge/exchange/refresh/logout handlers, bearer guard, and shared account
+preferences. Finish these integration prerequisites before exercising the app:
+
+- Confirm the private HTTPS origin is reachable by the signed Android app and
+  targets the isolated non-production backend. Reuse the signed Android Google
+  configuration and verify the backend audience and presenter, fresh server
+  nonce, and an existing account linked by Google subject. Use an enrolled
+  account with an actual CashContour user record in the isolated environment.
+- For an enabled device exercise, apply both reviewed mobile migrations only to
+  the isolated target and verify its pooler, trusted source and bearer ingress,
+  rate-limit behavior, redacted logging and maintenance/disablement controls
+  under [Task 5E](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification).
+  In particular, verify handling of duplicate Authorization headers before
+  wiring a protected route to the approved ingress. Keep production disabled.
+- Use `GET /api/v1/me` as the first authenticated read. Resolve the profile from
+  the bearer session's internal user ID and return the shared setup state even
+  for accounts that still need setup. The native gate hydrates secure credentials,
+  refreshes once across concurrent requests, clears stale account data on
+  logout or account switches, and refetches `/me` after browser setup. A refresh
+  whose outcome is unknown can require fresh Google sign-in.
 
 ### 5. Add Shared Reads And Versioned Data Routes
 

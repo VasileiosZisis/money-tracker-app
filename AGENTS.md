@@ -240,13 +240,15 @@ fallbacks to real-account authorization. See the synthetic demo boundary in
 
 ## Execution and validation
 
-- Default to edit-only work. Read-only file searches, file reads, and Git
-  status/diff inspection are allowed without a separate request.
-- Tests, lint, typechecks, builds, dependency installs, code generation, database
-  commands/migrations, and development/production servers require explicit user
-  authorization. A request to edit code alone does not authorize these commands.
-- Run authorized commands once; do not repeatedly retry checks without explicit
-  authorization. Do not start long-running processes unless explicitly requested.
+- Run routine local development, tests, lint, typechecks, builds, and debugging
+  in scope. Use existing tools and dependency locks, and reuse completed evidence.
+  Rerun a check when the inputs or failure conditions changed or another concrete
+  reason warrants it. Use connected services and supported permissions directly.
+- Keep database migrations, sensitive environment changes, significant spend,
+  destructive operations, pushes, deployments, and production or mobile API
+  activation under separate authorization. Request owner involvement for genuine
+  authentication, supported approvals, or release decisions. Stop or hand over
+  long-running local processes when the verification using them ends.
 - Before every EAS cloud build, inspect a fresh EAS archive from the exact
   checkout and profile and run the archive safety checker. Proceed only if it
   passes and the build inputs stay the same. Git ignore status alone does not
@@ -255,10 +257,10 @@ fallbacks to real-account authorization. See the synthetic demo boundary in
   run wait-for-server loops or page health-check polling.
 - Make small, reviewable edits. Preserve existing uncommitted work and do not
   rewrite Git history or refactor unrelated features.
-- Add/update meaningful regression tests for relevant behavior changes, but leave
-  execution to the user unless authorized. Report exactly what was and was not run.
+- Add/update meaningful regression tests for relevant behavior changes and run
+  the applicable checks. Report exactly what was run and what remains unverified.
 
-Available scripts in `package.json` (reference only, not execution permission):
+Available scripts in `package.json`:
 
 | Command | Purpose |
 | --- | --- |
@@ -324,7 +326,7 @@ For a non-trivial change:
 6. The parent agent must independently validate every reported issue against the code and project rules. Do not blindly apply subagent recommendations.
 7. Consolidate duplicate findings and discard speculative, unsupported, style-only, or out-of-scope findings.
 8. Fix valid in-scope findings when the task requires code changes.
-9. Add or update meaningful tests when needed, but do not execute test/lint/typecheck/dev commands unless the user explicitly asks, consistent with the execution rules above.
+9. Add or update meaningful tests when needed. The parent runs applicable local checks under the execution rules above.
 10. If fixes materially change reviewed logic, re-run the relevant subagent review once on the final diff. Avoid review loops when no substantive logic changed.
 
 ### Review priorities

@@ -106,6 +106,36 @@ a new Production build with Production variables. Do not promote an existing
 preview artifact as the release path. Environment changes affect new deployments
 only. Coordinate schema changes because all preview branches share one database.
 
+### Web dependency advisory exposure
+
+The December 2026 web security update resolves the advisories for Next.js,
+NextAuth, `cross-spawn`, and `proxy-addr` while retaining Prisma 7.10.1.
+The independent remediation is released on `main` at
+[`7551a6f`](https://github.com/VasileiosZisis/money-tracker-app/commit/7551a6f756cf0fe7abd329e51c48f05965833a97).
+It also requires completed account setup before either CSV import handler
+reads the request body. This web release included no mobile migrations or
+mobile API activation. The [roadmap](ROADMAP.md#prioritized-maintenance) tracks
+the remaining Zod advisory.
+
+- Zod 3 validates request arrays in the public demo, account category actions,
+  and CSV confirmation. Large arrays can increase validation memory use. The CSV
+  endpoint requires a signed-in, fully set-up account. The default 1 MB Next.js
+  Server Action limit and 4.5 MB Vercel Function limit cap request bytes. The
+  published Zod fix requires a major-version migration.
+  [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) ·
+  [Next.js Server Action limit](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions) ·
+  [Vercel Function limits](https://vercel.com/docs/functions/limitations)
+- Prisma 7.10.1 pins the affected Effect version in `@prisma/config`. CashContour
+  loads that package through Prisma CLI and build tooling using checked-in
+  configuration. Web database operations use the generated client and PostgreSQL
+  adapter. [Effect advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+- The remaining minimatch findings reach `ts-morph` through the shadcn CLI.
+  The affected dependency handles local tooling inputs. The web build consumes
+  shadcn's Tailwind stylesheet. The patched minimatch major is outside the CLI's
+  current dependency range.
+  [Glob amplification advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) ·
+  [Glob escaping advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+
 ## Public metadata and indexing
 
 - The official metadata base is `https://www.cashcontour.com`; the homepage and

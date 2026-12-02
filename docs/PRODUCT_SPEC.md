@@ -415,6 +415,9 @@ does not alter or replace Safe to spend.
 
 ### CSV Import
 
+The CSV preview and confirmation endpoints require a signed-in account that has
+completed setup and confirmed a time zone.
+
 The import flow is manual and explicit:
 
 1. Upload CSV.

@@ -392,15 +392,25 @@ Offline executor tests should use a controllable pool and lease with synthetic t
 
 ## Independent web remediation release plan
 
+**Released December 2, 2026.** The independent web update is on `main` at
+[`7551a6f`](https://github.com/VasileiosZisis/money-tracker-app/commit/7551a6f756cf0fe7abd329e51c48f05965833a97)
+and integrated into `mobile-dev`. The release kept Prisma `7.10.1`, applied the
+reviewed web dependency security updates, and enforced completed setup on both
+CSV import handlers. The mobile transaction executor, two additive mobile
+migrations and API activation are separate from that release. See the
+[deployment record](DEPLOYMENT.md#web-dependency-advisory-exposure).
+
 The [Task 5D.3B.3C direct verification](MOBILE_POSTGRES_VERIFICATION.md#task-5d3b3c-results)
 passed the ten web migrations and all 11 web Prisma cases on a separate
 PostgreSQL 17.12 fixture. The tested production-style defaults recovered
 after acquisition timeout. The small-pool delayed-start, terminal fault
 and recovery checks passed with independent database observations. The
-run used the aligned packages on `mobile-dev`. It establishes direct
-fixture evidence for the exercised cases. Approval to prepare a
-main-based candidate and verify its actual runtime and intended
-transaction pooler remains separate.
+run used the aligned packages on `mobile-dev`. It establishes direct fixture
+evidence for the exercised cases. Retain the completed direct and web release
+evidence. The [remaining mobile verification](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification)
+covers the mobile executor on the intended pooler and the deployed mobile HTTP
+boundary before enablement. The original independent web release plan below is
+retained for context.
 
 1. Under separate authorization, prepare a candidate from the then-current production `main`. Apply only the reviewed Prisma pins and a lockfile resolved from main's existing lock, plus any separately reviewed compatibility fixes. Compare the candidate lockfile with both main and this alignment. Use main's existing schema and configuration to regenerate locally with synthetic settings. Exclude mobile routes, executor changes, and both unapplied migrations.
 2. Run the authorized web lint, typecheck and regression checks on that exact candidate. Exercise NextAuth session and account operations, category and planned-item transactions, import, and exact financial Decimal and legacy mappings. Use disposable PostgreSQL with the production-equivalent web schema for transaction and pool fault tests. Verify normal commits, failed or late startup, lock and statement behavior, failed terminal SQL, ambiguous outcomes, and independence of subsequent writes under the intended pooler. Use fictional records and independent observers.
