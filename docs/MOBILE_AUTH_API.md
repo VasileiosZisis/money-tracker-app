@@ -160,12 +160,13 @@ and session storage need separate controls and monitoring.
 
 The Android account pilot uses the existing private Tailscale Serve path,
 [Caddy](../tools/mobile-account/Caddyfile) on loopback and a loopback-only
-Next.js process. Keep Funnel off and limit Tailscale access to the approved
-operator and test device. Caddy verifies the Serve-injected login, rejects
+Next.js process. Keep Funnel off. Caddy requires both the Serve-injected
+login and the peer IP of the approved operator or test device, rejects
 ambiguous Authorization before Next, strips mobile cookies, and replaces
 client-supplied ingress and source headers. Set a random 32-byte lowercase
 hex `MOBILE_AUTH_PRIVATE_PROXY_KEY` in the Caddy and Next processes and
-provide the expected login to Caddy as `CASHCONTOUR_TAILNET_LOGIN`. The app
+provide the expected login and JSON array of authorized peer IPs to Caddy as
+`CASHCONTOUR_TAILNET_LOGIN` and `CASHCONTOUR_TAILNET_IPS`. The app
 uses the source only to derive a rate-limit key. Keep it out of diagnostics.
 Use scoped runtime and migration credentials on the isolated Neon project.
 Keep `MOBILE_AUTH_API_ENABLED=false` except during controlled isolated checks
@@ -177,11 +178,18 @@ migrations. The real Neon transaction pooler passed rollback and reuse,
 two account reads, refresh rotation, replay revocation, per-device logout,
 rate-limit enforcement, and both maintenance service calls. The Google
 checks used synthetic signed proofs and tested wrong audiences, presenters
-and nonces, and an unlinked subject. Caddy and compiled Next.js passed raw
-loopback probes for separate duplicate Authorization field lines, missing
-or ambiguous source identity, protected method handling, and disabled
-auth. Full Tailscale forwarding and spoofing checks, live isolated Google
-and browser setup, and physical Android acceptance are still open.
+and nonces, and an unlinked subject. The private HTTPS chain rejected
+separate duplicate Authorization field lines, replaced spoofed peer and
+login headers, and passed method, body-size, and disabled-flag checks.
+Through that same chain, an operator canary read the enrolled account's
+preferences, rotated the session, revoked it, and verified the source
+rate-limit response. PostgreSQL statement and error-parameter logging were
+disabled for these checks. The signed Android development APK built from
+`d370f6e` matches the development Google registration. Its Android bundle
+compiled and was served through the private HTTPS relay. Browser setup
+requires a separate web session and advertises the expected isolated Google
+callback. Positive Google sign-in and browser setup on the physical Android
+device remain the acceptance gates.
 
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,

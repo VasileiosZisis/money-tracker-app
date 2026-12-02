@@ -22,7 +22,7 @@ http://:8791 {
 	bind 127.0.0.1
 	route {
 		header >Cache-Control "private, no-store"
-		@outsidePilot expression `{http.request.header.Tailscale-User-Login} == "" || {http.request.header.Tailscale-User-Login} != "{$CASHCONTOUR_TAILNET_LOGIN}" || header({'Tailscale-Funnel-Request': '*'})`
+		@outsidePilot expression `{http.request.header.Tailscale-User-Login} == "" || {http.request.header.Tailscale-User-Login} != "{$CASHCONTOUR_TAILNET_LOGIN}" || !({http.request.header.X-Forwarded-For} in {$CASHCONTOUR_TAILNET_IPS:[]}) || header({'Tailscale-Funnel-Request': '*'})`
 		respond @outsidePilot "Route unavailable." 404
 
 		@api path /api/v1 /api/v1/*
