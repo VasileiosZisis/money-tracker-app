@@ -170,6 +170,11 @@ In `app/(app)/layout.tsx`:
 - if `hasCompletedSetup` is false or `timeZone` is null, redirect to `/setup`
 - if user visits `/setup` with completed setup and a configured time zone, redirect to `/dashboard`
 
+Both CSV import route handlers load the authenticated user's account preferences
+and require completed setup and a confirmed time zone before reading the request
+body or calling import logic. They return JSON with HTTP 401 for unauthenticated
+requests and HTTP 403 when setup is incomplete.
+
 Do not move setup enforcement fully to the client.
 
 ---
