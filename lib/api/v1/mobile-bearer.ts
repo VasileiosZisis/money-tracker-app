@@ -2,6 +2,7 @@ import "server-only";
 
 import { isMobileToken } from "@/lib/auth/mobile/credentials";
 import { isMobileAuthApiEnabled } from "@/lib/auth/mobile/enablement";
+import { identifyMobileRequestSource } from "@/lib/auth/mobile/request-source";
 import { authenticateMobileAccess } from "@/lib/auth/mobile/session-service";
 
 import { apiError, createApiRequestId } from "./http";
@@ -14,6 +15,10 @@ type MobileBearerResult =
 export async function requireMobileBearer(request: Pick<Request, "headers">): Promise<MobileBearerResult> {
   const requestId = createApiRequestId();
   if (!isMobileAuthApiEnabled()) {
+    return { status: "rejected", response: apiError(requestId, "TEMPORARILY_UNAVAILABLE") };
+  }
+  if ((process.env.VERCEL !== "1" || process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY !== undefined) &&
+      identifyMobileRequestSource(request.headers).status !== "identified") {
     return { status: "rejected", response: apiError(requestId, "TEMPORARILY_UNAVAILABLE") };
   }
 

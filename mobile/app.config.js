@@ -27,6 +27,10 @@ module.exports = ({ config }) => {
   const webClientId = readGoogleClientId(process.env.EXPO_PUBLIC_GOOGLE_PROOF_WEB_CLIENT_ID);
   const iosClientId = readGoogleClientId(process.env.EXPO_PUBLIC_GOOGLE_PROOF_IOS_CLIENT_ID);
   const verifierOrigin = readVerifierOrigin(process.env.EXPO_PUBLIC_GOOGLE_PROOF_VERIFIER_ORIGIN);
+  const candidateOrigin = readVerifierOrigin(process.env.EXPO_PUBLIC_ANDROID_ACCOUNT_ORIGIN);
+  const accountUrl = candidateOrigin && new URL(candidateOrigin);
+  const accountOrigin = accountUrl && !accountUrl.port && accountUrl.hostname.endsWith(".ts.net")
+    ? accountUrl.origin : null;
   const plugins = [...(config.plugins ?? [])];
 
   if (iosClientId) {
@@ -39,6 +43,10 @@ module.exports = ({ config }) => {
   return {
     ...config,
     plugins,
-    extra: { ...config.extra, googleProof: { webClientId, iosClientId, verifierOrigin } },
+    extra: {
+      ...config.extra,
+      googleProof: { webClientId, iosClientId, verifierOrigin },
+      mobileAccount: { webClientId, iosClientId, origin: accountOrigin },
+    },
   };
 };

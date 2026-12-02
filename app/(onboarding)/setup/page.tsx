@@ -14,6 +14,7 @@ import { SetupScreen } from "@/components/setup/setup-screen";
 import { SetupFields } from "@/components/setup/setup-fields";
 import { getSupportedTimeZones } from "@/lib/dates/time-zone";
 import { getAuthenticatedUserPreferences } from "@/lib/auth/session";
+import { resolveAccountSetup } from "@/lib/server/account-setup";
 import {
   buildPathWithSearchParams,
   firstSearchParamValue,
@@ -101,7 +102,8 @@ export default async function SetupPage({
   const user = await getAuthenticatedUserPreferences();
   const selectedCurrency = user.currency;
   const timeZones = getSupportedTimeZones();
-  const isTimeZoneCompletion = user.hasCompletedSetup && !user.timeZone;
+  const setup = resolveAccountSetup(user);
+  const isTimeZoneCompletion = setup.setupStatus === "TIME_ZONE_REQUIRED";
 
   const variant = isTimeZoneCompletion ? "time-zone" : "first-time";
 
@@ -111,7 +113,7 @@ export default async function SetupPage({
       errorMessage={errorMessage}
       form={
         <form action={isTimeZoneCompletion ? finishTimeZoneSetupAction : finishSetupAction} className="setup-form">
-          <SetupFields variant={variant} selectedCurrency={selectedCurrency} initialTimeZone={user.timeZone} timeZones={timeZones} />
+          <SetupFields variant={variant} selectedCurrency={selectedCurrency} initialTimeZone={setup.timeZone} timeZones={timeZones} />
           <Button type="submit" className="setup-submit">
             {isTimeZoneCompletion ? "Save and continue" : "Finish setup"}
             <ArrowRight />

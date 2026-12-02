@@ -6,12 +6,15 @@ import { Image, ScrollView, StyleSheet, Text, useColorScheme, View } from "react
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { GoogleSignInProof } from "@/components/google-sign-in-proof";
+import { AccountScreen } from "@/components/account-screen";
+import { useConfiguredAccountGate } from "@/auth/account-gate";
 import { colors } from "@/theme/colors";
 
 export default function WelcomeScreen() {
   const palette = colors[useColorScheme() === "dark" ? "dark" : "light"];
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_600SemiBold });
   const showGoogleProof = __DEV__ && !isRunningInExpoGo();
+  const accountGate = useConfiguredAccountGate();
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>
@@ -32,7 +35,7 @@ export default function WelcomeScreen() {
           >
             CashContour
           </Text>
-          <Text
+          {!accountGate && <Text
             style={[
               styles.description,
               { color: palette.mutedForeground },
@@ -40,8 +43,10 @@ export default function WelcomeScreen() {
             ]}
           >
             This is the mobile development version.
-          </Text>
-          {showGoogleProof && <GoogleSignInProof palette={palette} />}
+          </Text>}
+          {accountGate
+            ? <AccountScreen {...accountGate} palette={palette} />
+            : showGoogleProof && <GoogleSignInProof palette={palette} />}
         </View>
       </ScrollView>
     </SafeAreaView>

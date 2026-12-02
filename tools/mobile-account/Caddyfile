@@ -1,0 +1,70 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+
+	log {
+		output discard
+	}
+
+	servers {
+		max_header_size 16KiB
+		timeouts {
+			read_header 5s
+			read_body 10s
+			write 32s
+			idle 15s
+		}
+	}
+}
+
+http://:8791 {
+	bind 127.0.0.1
+	route {
+		header >Cache-Control "private, no-store"
+		@outsidePilot expression `{http.request.header.Tailscale-User-Login} == "" || {http.request.header.Tailscale-User-Login} != "{$CASHCONTOUR_TAILNET_LOGIN}" || header({'Tailscale-Funnel-Request': '*'})`
+		respond @outsidePilot "Route unavailable." 404
+
+		@api path /api/v1 /api/v1/*
+		handle @api {
+			@ambiguous expression `{http.request.header.Authorization}.contains(',')`
+			respond @ambiguous "Invalid request." 400
+			request_body {
+				max_size 16384
+			}
+			reverse_proxy 127.0.0.1:8790 {
+				header_up -Cookie
+				header_up -Proxy-Authorization
+				header_up X-CashContour-Ingress "{$MOBILE_AUTH_PRIVATE_PROXY_KEY}"
+				header_up X-CashContour-Tailnet-Source "{http.request.header.Tailscale-User-Login}"
+				header_up -Tailscale-*
+				header_up X-Forwarded-Proto https
+				transport http {
+					dial_timeout 2s
+					response_header_timeout 28s
+				}
+			}
+		}
+
+		@web path /login /setup /dashboard /api/auth/* /_next/* /homepage/hero-still-life.png /favicon.ico
+		handle @web {
+			reverse_proxy 127.0.0.1:8790 {
+				header_up -X-CashContour-Ingress
+				header_up -X-CashContour-Tailnet-Source
+				header_up -Tailscale-*
+				header_up X-Forwarded-Proto https
+				transport http {
+					dial_timeout 2s
+					response_header_timeout 28s
+				}
+			}
+		}
+
+		respond "Route unavailable." 404
+	}
+
+	handle_errors {
+		header >Cache-Control "private, no-store"
+		respond "Request failed." {err.status_code}
+	}
+}

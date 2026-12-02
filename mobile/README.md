@@ -2,12 +2,14 @@
 
 This iOS and Android app opens a branded welcome screen in the device's light or
 dark appearance. The welcome screen runs without a backend or local environment
-variables. A signed development build can exercise native Google sign-in
-against a dedicated test verifier.
+variables. A signed development build configured for the private account pilot
+uses the native Google sign-in module to open an existing isolated CashContour
+account. It displays the currency, time zone and setup status from `GET /api/v1/me`.
 
 Android is the primary MVP development and verification platform for the
-shared React Native and Expo app. Android authentication verification is
-complete. The shared mobile authentication backend and financial APIs follow
+shared React Native and Expo app. The standalone Android Google proof is
+complete. Full account sign-in on a physical Android device is still pending.
+The shared mobile authentication backend and financial APIs follow
 the Android verification schedule in the
 [mobile implementation plan](../docs/MOBILE_IMPLEMENTATION_PLAN.md#milestone-order).
 
@@ -21,8 +23,26 @@ the Android verification schedule in the
   existing CashContour symbol and is used by the development launcher and welcome
   screen.
 - `app.json` holds the base Expo configuration. `app.config.js` adds optional
-  Google proof configuration. The only EAS profile in `eas.json` is
+  Google proof and private account configuration. The only EAS profile in `eas.json` is
   `development`, an internal development-client profile.
+
+## Android account pilot
+
+Set `EXPO_PUBLIC_ANDROID_ACCOUNT_ORIGIN` for the local development bundle to
+the approved HTTPS Tailscale origin and reuse the development Google client
+registration. Keep these inputs in the excluded local environment file.
+Use a signed APK with SecureStore and Android connection retries disabled.
+The phone must be able to reach the private origin. Complete the
+[Task 5E prerequisites](../docs/MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification)
+before enabling the device exercise.
+
+The app restores its session on launch, shows the server's setup status, and
+opens the existing browser setup page when needed. The browser uses its own
+Google sign-in, and returning to the app refetches the same mobile account.
+Signing out immediately hides that account and clears local session access.
+If the server cannot confirm revocation, the app reports that separately.
+From the repository root, `node --import tsx --test mobile/tests/account-session.test.cjs`
+runs the targeted native session tests after both package installs.
 
 ## Run locally
 

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { SetupFrame } from "@/components/setup/setup-frame";
 import { getAuthenticatedUserPreferences } from "@/lib/auth/session";
 import { privateRobots } from "@/lib/site/metadata";
+import { resolveAccountSetup } from "@/lib/server/account-setup";
 
 export const metadata: Metadata = { robots: privateRobots };
 
@@ -14,7 +15,7 @@ export default async function OnboardingLayout({
 }) {
   const user = await getAuthenticatedUserPreferences();
 
-  if (user.hasCompletedSetup && user.timeZone) {
+  if (resolveAccountSetup(user).setupStatus === "COMPLETE") {
     redirect("/dashboard");
   }
 

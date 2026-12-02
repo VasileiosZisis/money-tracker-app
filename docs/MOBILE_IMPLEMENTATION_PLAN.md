@@ -617,6 +617,12 @@ from development and from the completed web release.
 
 ### 4. Add The Account Endpoint And Native Session Gate
 
+The endpoint and native session flow are implemented on `mobile-dev`.
+The isolated Neon pool and loopback ingress results are recorded under
+[Task 5E](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification).
+Signed Android sign-in with a live isolated account remains the acceptance
+gate. Preserve the existing standalone Google proof as separate evidence.
+
 - **Objective and dependency** — Connect the Expo session bootstrap to the
   approved Google flow and shared preferences. Depends on tasks 1–3.
 - **Files and required behavior** — Add `app/api/v1/me/route.ts`, shared setup
@@ -647,8 +653,9 @@ preferences. Finish these integration prerequisites before exercising the app:
   the isolated target and verify its pooler, trusted source and bearer ingress,
   rate-limit behavior, redacted logging and maintenance/disablement controls
   under [Task 5E](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification).
-  In particular, verify handling of duplicate Authorization headers before
-  wiring a protected route to the approved ingress. Keep production disabled.
+  In particular, verify handling of duplicate Authorization headers through
+  the private HTTPS chain before exposing account data to a device. Keep
+  production disabled.
 - Use `GET /api/v1/me` as the first authenticated read. Resolve the profile from
   the bearer session's internal user ID and return the shared setup state even
   for accounts that still need setup. The native gate hydrates secure credentials,

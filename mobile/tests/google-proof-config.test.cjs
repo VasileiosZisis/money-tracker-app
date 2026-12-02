@@ -8,6 +8,7 @@ const variable = {
   web: "EXPO_PUBLIC_GOOGLE_PROOF_WEB_CLIENT_ID",
   ios: "EXPO_PUBLIC_GOOGLE_PROOF_IOS_CLIENT_ID",
   verifier: "EXPO_PUBLIC_GOOGLE_PROOF_VERIFIER_ORIGIN",
+  account: "EXPO_PUBLIC_ANDROID_ACCOUNT_ORIGIN",
 };
 const webClientId = "12345-web.apps.googleusercontent.com";
 const iosClientId = "12345-ios.apps.googleusercontent.com";
@@ -102,4 +103,24 @@ test("Expo disables request body inspection in both native development builds", 
   assert.equal(android.gradleProperties.find((property) => property.key === key)?.value, "false");
   assert.equal(ios.podfileProperties[key], "false");
   assert.equal(require("../eas.json").build.development.env[key], "false");
+});
+
+test("the native account flow only accepts a private HTTPS tailnet origin", () => {
+  const base = { web: webClientId, verifier: testOrigin };
+  assert.equal(resolveConfig({ ...base, account: "https://pilot.example.ts.net" }).extra.mobileAccount.origin,
+    "https://pilot.example.ts.net");
+  for (const account of ["https://cashcontour.com", "https://shared-preview.example.test",
+    "https://pilot.example.ts.net:9999", "https://pilot.example.ts.net/setup", "http://pilot.example.ts.net"]) {
+    assert.equal(resolveConfig({ ...base, account }).extra.mobileAccount.origin, null);
+  }
+});
+
+test("the Expo Android config disables the default network recovery before React launches", () => {
+  const { withoutNetworkRecovery } = require("../plugins/without-network-recovery");
+  const template = "  override fun onCreate() {\n    super.onCreate()\n    loadReactNative(this)\n  }\n";
+  const patched = withoutNetworkRecovery(template);
+  assert.match(patched, /setOkHttpClientFactory/);
+  assert.ok(patched.indexOf("retryOnConnectionFailure(false)") < patched.indexOf("loadReactNative"));
+  assert.equal(withoutNetworkRecovery(patched), patched);
+  assert.throws(() => withoutNetworkRecovery("unrecognized template"));
 });

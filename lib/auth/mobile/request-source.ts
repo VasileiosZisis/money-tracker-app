@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isIP } from "node:net";
+import { timingSafeEqual } from "node:crypto";
 
 declare const trustedSourceBrand: unique symbol;
 export type TrustedMobileRequestSource = { readonly [trustedSourceBrand]: true };
@@ -32,19 +33,37 @@ function normalizeSource(address: string): string | null {
 }
 
 export function identifyMobileRequestSource(headers: Pick<Headers, "get">): MobileRequestSourceResult {
-  const environment = process.env.VERCEL_ENV;
-  if (process.env.VERCEL !== "1" || (environment !== "production" && environment !== "preview")) {
-    return { status: "source_unavailable" };
-  }
-
-  // Trust this header only for requests that passed through the documented Vercel ingress.
-  const address = headers.get("x-vercel-forwarded-for");
-  const group = address === null ? null : normalizeSource(address);
+  const group = process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY !== undefined
+    ? privateProxySource(headers)
+    : vercelSource(headers);
   if (group === null) return { status: "source_unavailable" };
 
   const source = Object.freeze({}) as TrustedMobileRequestSource;
   sourceGroups.set(source, group);
   return { status: "identified", source };
+}
+
+function vercelSource(headers: Pick<Headers, "get">): string | null {
+  const environment = process.env.VERCEL_ENV;
+  if (process.env.VERCEL !== "1" || (environment !== "production" && environment !== "preview")) {
+    return null;
+  }
+
+  // Trust this header only for requests that passed through the documented Vercel ingress.
+  const address = headers.get("x-vercel-forwarded-for");
+  return address === null ? null : normalizeSource(address);
+}
+
+function privateProxySource(headers: Pick<Headers, "get">): string | null {
+  const key = process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
+  const proof = headers.get("x-cashcontour-ingress");
+  const login = headers.get("x-cashcontour-tailnet-source");
+  const validKey = /^[a-f0-9]{64}$/;
+  if (process.env.VERCEL === "1" || !key || !validKey.test(key) ||
+      !proof || !validKey.test(proof) ||
+      !timingSafeEqual(Buffer.from(key, "hex"), Buffer.from(proof, "hex")) ||
+      !login || login.length > 254 || !/^[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w.-]+$/.test(login)) return null;
+  return "tailnet:" + login.toLowerCase();
 }
 
 export function readTrustedMobileSourceGroup(source: TrustedMobileRequestSource): string | undefined {

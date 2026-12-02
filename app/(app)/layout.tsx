@@ -11,6 +11,7 @@ import { WorkspaceShell } from '@/components/app-shell/workspace-shell'
 import { getAccountDateContext } from '@/lib/dates/time-zone'
 import { privateRobots } from '@/lib/site/metadata'
 import { isLocalPreviewEnabled } from '@/lib/dev/local-preview'
+import { resolveAccountSetup } from '@/lib/server/account-setup'
 
 export const metadata: Metadata = { robots: privateRobots }
 
@@ -59,19 +60,20 @@ export default async function AppLayout ({
 
   const user = await getAuthenticatedUserPreferences()
 
-  if (!user.hasCompletedSetup || !user.timeZone) {
+  const setup = resolveAccountSetup(user)
+  if (setup.setupStatus !== 'COMPLETE') {
     redirect('/setup')
   }
 
   const displayName = getDisplayName(session?.user?.name, session?.user?.email)
   const initials = getInitials(displayName)
   const userImage = session?.user?.image ?? null
-  const dateContext = getAccountDateContext(user.timeZone)
+  const dateContext = getAccountDateContext(setup.timeZone)
 
   return (
     <WorkspaceShell
       sidebar={<AppSidebar displayName={displayName} initials={initials} userImage={userImage} showDevelopment={isLocalPreviewEnabled(process.env.NODE_ENV, process.env.VERCEL)} />}
-      contextBar={<PageContextBar key={`${user.timeZone}:${dateContext.localDate}`} initialDateContext={dateContext} timeZone={user.timeZone} />}
+      contextBar={<PageContextBar key={`${setup.timeZone}:${dateContext.localDate}`} initialDateContext={dateContext} timeZone={setup.timeZone} />}
     >
       {children}
     </WorkspaceShell>

@@ -1,10 +1,11 @@
 import { getAuthenticatedUserPreferences } from "@/lib/auth/session";
 import { previewImportForUser } from "@/lib/import/server";
+import { resolveAccountSetup } from "@/lib/server/account-setup";
 
 export async function POST(request: Request) {
   try {
-    const { userId, hasCompletedSetup, timeZone } = await getAuthenticatedUserPreferences();
-    if (!hasCompletedSetup || !timeZone) {
+    const account = await getAuthenticatedUserPreferences();
+    if (resolveAccountSetup(account).setupStatus !== "COMPLETE") {
       return Response.json(
         { ok: false, error: "Complete account setup before importing transactions." },
         { status: 403 },
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
     }
 
     const formData = await request.formData();
-    const result = await previewImportForUser(userId, formData);
+    const result = await previewImportForUser(account.userId, formData);
 
     return Response.json(result, {
       status: result.ok ? 200 : 400,

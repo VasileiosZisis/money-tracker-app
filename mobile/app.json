@@ -18,7 +18,9 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/without-network-inspector.js"
+      "expo-secure-store",
+      "./plugins/without-network-inspector.js",
+      "./plugins/without-network-recovery.js"
     ],
     "extra": {
       "googleProof": {

@@ -1,7 +1,7 @@
 # Versioned mobile authentication API
 
-Task 5D.2 implements four Node.js App Router handlers and a reusable mobile
-bearer guard. The API is disabled by default. Only the exact server-side
+The mobile API implements four authentication handlers and a separate account
+read using the same bearer guard. The API is disabled by default. Only the exact server-side
 value `true` for `MOBILE_AUTH_API_ENABLED` enables it. Leave it unset or set
 it to `false` in automatic Vercel previews and any environment that has yet
 to meet the enablement gates. The flag is resolved per request before
@@ -59,11 +59,16 @@ case-insensitive Bearer scheme and returns only the trusted user and session
 IDs plus a request ID. A failed authentication carries
 `WWW-Authenticate: Bearer`; service errors use the infrastructure status.
 The guard reads PostgreSQL anew for each token and has no web cookie
-fallback. Upcoming account and financial routes will enforce setup
-separately through the shared account preferences. The guard rejects
+fallback. `GET /api/v1/me` uses that identity to read currency, the confirmed
+time zone, the persisted setup flag, the derived setup status and the
+account-local date and month when a valid zone is available. It accepts no
+query parameters, excludes IDs and personal identifiers from the response,
+and is available before setup. Web layouts and CSV import share the setup
+decision. Financial mobile routes will require completion independently.
+The guard rejects
 combined credentials visible in the Web Request. Node's HTTP adapter can
 discard a repeated Authorization field before Next.js constructs that
-Request. Before wiring a protected route, verify that the approved ingress
+Request. Before making a protected route available to devices, verify that the approved ingress
 rejects duplicate field lines or preserves their ambiguity for the guard.
 [Node.js HTTP header normalization](https://nodejs.org/api/http.html#messageheaders)
 
@@ -94,8 +99,8 @@ An ambiguous refresh commit discards its connection and returns a generic
 service failure without credentials or an automatic retry. The future native
 client must preserve the lost-response recovery policy, which can require
 fresh Google sign-in. [Direct PostgreSQL instrumented-pool tests passed](MOBILE_POSTGRES_VERIFICATION.md#task-5d3b3b-results).
-Keep the API disabled pending production mobile-pool and intended pooler
-verification and the deployment gates in Task 5E.
+Keep the API disabled on production and shared Preview. The isolated pilot
+requires its own ingress and the remaining Task 5E checks.
 
 The code logs no credentials, request or response bodies, user or Google
 claims, digests, raw source values, parameters, secrets or raw exceptions.
@@ -142,7 +147,7 @@ installed here.
 
 Before enabling the pilot, verify both unapplied migrations on disposable
 PostgreSQL, verify the mobile executor through the intended pooler,
-approve the maintenance plan, and confirm Vercel ingress,
+approve the maintenance plan, and confirm the selected private ingress,
 spoofing resistance, Node.js runtime, dedicated secrets and Google audience
 and presenters. Verify live Google and deployment behavior under separate
 authorization, and triage existing dependency advisories. Signed physical
@@ -152,6 +157,31 @@ cap bounds limiter storage. Aggregate traffic and authentication challenge
 and session storage need separate controls and monitoring.
 
 ## Task 5E HTTP and transaction verification
+
+The Android account pilot uses the existing private Tailscale Serve path,
+[Caddy](../tools/mobile-account/Caddyfile) on loopback and a loopback-only
+Next.js process. Keep Funnel off and limit Tailscale access to the approved
+operator and test device. Caddy verifies the Serve-injected login, rejects
+ambiguous Authorization before Next, strips mobile cookies, and replaces
+client-supplied ingress and source headers. Set a random 32-byte lowercase
+hex `MOBILE_AUTH_PRIVATE_PROXY_KEY` in the Caddy and Next processes and
+provide the expected login to Caddy as `CASHCONTOUR_TAILNET_LOGIN`. The app
+uses the source only to derive a rate-limit key. Keep it out of diagnostics.
+Use scoped runtime and migration credentials on the isolated Neon project.
+Keep `MOBILE_AUTH_API_ENABLED=false` except during controlled isolated checks
+and the approved exercise. Turn the flag off, take down the exact Serve
+mapping, stop the loopback processes and clean up the dedicated project.
+
+On December 2, the isolated PostgreSQL 17 project applied all 12 committed
+migrations. The real Neon transaction pooler passed rollback and reuse,
+two account reads, refresh rotation, replay revocation, per-device logout,
+rate-limit enforcement, and both maintenance service calls. The Google
+checks used synthetic signed proofs and tested wrong audiences, presenters
+and nonces, and an unlinked subject. Caddy and compiled Next.js passed raw
+loopback probes for separate duplicate Authorization field lines, missing
+or ambiguous source identity, protected method handling, and disabled
+auth. Full Tailscale forwarding and spoofing checks, live isolated Google
+and browser setup, and physical Android acceptance are still open.
 
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,

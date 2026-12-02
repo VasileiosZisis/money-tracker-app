@@ -1,11 +1,12 @@
 import { getAuthenticatedUserPreferences } from "@/lib/auth/session";
 import { confirmImportForUser } from "@/lib/import/server";
 import { type ConfirmImportInput } from "@/lib/validators/import";
+import { resolveAccountSetup } from "@/lib/server/account-setup";
 
 export async function POST(request: Request) {
   try {
-    const { userId, hasCompletedSetup, timeZone } = await getAuthenticatedUserPreferences();
-    if (!hasCompletedSetup || !timeZone) {
+    const account = await getAuthenticatedUserPreferences();
+    if (resolveAccountSetup(account).setupStatus !== "COMPLETE") {
       return Response.json(
         { ok: false, error: "Complete account setup before importing transactions." },
         { status: 403 },
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     }
 
     const input = (await request.json()) as ConfirmImportInput;
-    const result = await confirmImportForUser(userId, input);
+    const result = await confirmImportForUser(account.userId, input);
 
     return Response.json(result, {
       status: result.ok ? 200 : 400,

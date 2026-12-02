@@ -8,10 +8,16 @@ import { digestKey, fake, initialTime, resetLifecycleTestDatabase } from "@/lib/
 // Use NextAuth's actual CommonJS provider export in the plain Node worker.
 const loadCommonJs = createRequire(import.meta.url);
 export const googleProvider = loadCommonJs("next-auth/providers/google").default;
+const accountLookup = mock.fn(async ({ where }: { where: { id: string } }) =>
+  where.id === "legacy" ? { currency: "GBP", hasCompletedSetup: true, timeZone: null } :
+    where.id === "incomplete" ? { currency: "USD", hasCompletedSetup: false, timeZone: "America/Los_Angeles" } :
+      where.id === "fixture-api-user" ? { currency: "EUR", hasCompletedSetup: true, timeZone: "Pacific/Auckland" } : null,
+);
+export const db = { user: { findUnique: accountLookup } };
 const overrides = new Map([
   ["server-only", "data:text/javascript,export%20%7B%7D"],
   ["@/lib/auth/mobile/mobile-pool", new URL("../../auth/mobile/lifecycle-test-db.ts", import.meta.url).href],
-  ["@/lib/db", "data:text/javascript,export%20const%20db%20%3D%20%7B%7D"],
+  ["@/lib/db", import.meta.url],
   ["next-auth/providers/google", `data:text/javascript,${encodeURIComponent(
     `export { googleProvider as default } from ${JSON.stringify(import.meta.url)};`,
   )}`],
@@ -60,6 +66,8 @@ mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
 });
 
 beforeEach(() => {
+  accountLookup.mock.resetCalls();
+  delete process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
   resetLifecycleTestDatabase();
   fake.state.users.add(userId);
   fake.state.accounts.set(subject, userId);
@@ -109,6 +117,78 @@ async function expectFailure(response: Response, status: number, code: string, d
 function digest(purpose: "access" | "refresh", token: string) {
   return digestMobileToken(purpose, token) ?? assert.fail("Invalid fixture token");
 }
+
+async function me(token?: string, headers: HeadersInit = {}, query = "") {
+  const { GET } = await import("@/app/api/v1/me/route");
+  const requestHeaders = new Headers(headers);
+  if (token) requestHeaders.set("Authorization", "Bearer " + token);
+  return GET(new Request("https://app.example.invalid/api/v1/me" + query, { headers: requestHeaders }));
+}
+
+test("me uses the bearer identity alone and returns the account-local date without user or session IDs", async () => {
+  const { accessToken } = sessionFixture();
+  const response = await me(accessToken, { cookie: "next-auth.session-token=other", "x-user-id": "legacy" });
+  assert.equal(response.status, 200);
+  commonHeaders(response);
+  assert.deepEqual(accountLookup.mock.calls.map((call) => call.arguments[0].where.id), [userId]);
+  const { getLocalDateInTimeZone } = await import("@/lib/dates/time-zone");
+  const date = getLocalDateInTimeZone("Pacific/Auckland", at());
+  assert.deepEqual(await response.json(), { data: {
+    currency: "EUR", timeZone: "Pacific/Auckland", hasCompletedSetup: true, setupStatus: "COMPLETE",
+    currentMonth: date.slice(0, 7), localDate: date,
+  } });
+  await expectFailure(await me(accessToken, {}, "?userId=legacy"), 400, "INVALID_REQUEST");
+  assert.equal(accountLookup.mock.callCount(), 1);
+});
+
+test("me stays available before setup and rejects a revoked session, cookies and ambiguous bearer credentials", async () => {
+  const { accessToken } = sessionFixture();
+  for (const [id, status, zone] of [["legacy", "TIME_ZONE_REQUIRED", null],
+    ["incomplete", "SETUP_REQUIRED", "America/Los_Angeles"]] as const) {
+    fake.state.users.add(id);
+    fake.state.sessions.get("device-a")!.userId = id;
+    const response = await me(accessToken);
+    const data = (await response.json()).data;
+    assert.equal(response.status, 200);
+    assert.equal(data.setupStatus, status);
+    assert.equal(data.timeZone, zone);
+    if (zone === null) {
+      assert.equal(data.localDate, null);
+      assert.equal(data.currentMonth, null);
+    }
+  }
+  fake.state.sessions.get("device-a")!.revokedAt = at();
+  await expectFailure(await me(accessToken), 401, "UNAUTHENTICATED");
+  await expectFailure(await me(undefined, { cookie: "next-auth.session-token=fixture" }), 401, "UNAUTHENTICATED");
+  await expectFailure(await me(undefined, { authorization: `Bearer ${accessToken}, Bearer ${accessToken}` }), 401, "UNAUTHENTICATED");
+  assert.equal(accountLookup.mock.callCount(), 2);
+  process.env.MOBILE_AUTH_API_ENABLED = "false";
+  await expectFailure(await me(accessToken), 503, "TEMPORARILY_UNAVAILABLE");
+  assert.equal(accountLookup.mock.callCount(), 2);
+  const { HEAD, OPTIONS } = await import("@/app/api/v1/me/route");
+  assert.equal(OPTIONS().headers.get("allow"), "GET");
+  const head = HEAD();
+  assert.equal(head.status, 405);
+  assert.equal(await head.text(), "");
+});
+
+test("the private ingress requires its own trusted source and never accepts forwarded IP as a fallback", async () => {
+  delete process.env.VERCEL;
+  const key = "a".repeat(64);
+  process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY = key;
+  const { accessToken } = sessionFixture();
+  const trusted = { "x-cashcontour-ingress": key, "x-cashcontour-tailnet-source": "operator@example.invalid" };
+  await expectFailure(await me(accessToken, { "x-vercel-forwarded-for": "192.0.2.10" }), 503, "TEMPORARILY_UNAVAILABLE");
+  await expectFailure(await me(accessToken, { ...trusted, "x-cashcontour-ingress": key + ", " + key }), 503, "TEMPORARILY_UNAVAILABLE");
+  await expectFailure(await me(accessToken, { ...trusted, "x-cashcontour-tailnet-source": "a@b, c@d" }), 503, "TEMPORARILY_UNAVAILABLE");
+  assert.equal((await me(accessToken, trusted)).status, 200);
+  assert.equal((await challengeRoute.POST(post("{}", trusted))).status, 200);
+  delete process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
+  await expectFailure(await me(accessToken, trusted), 503, "TEMPORARILY_UNAVAILABLE");
+  process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY = key;
+  process.env.VERCEL = "1";
+  await expectFailure(await me(accessToken, trusted), 503, "TEMPORARILY_UNAVAILABLE");
+});
 
 function challengeFixture(expiresAt = at(4 * minute)) {
   const id = createMobileChallengeId();

@@ -13,11 +13,18 @@ const requiredFiles = [
   "mobile/package-lock.json",
   "mobile/package.json",
   "mobile/plugins/without-network-inspector.js",
+  "mobile/plugins/without-network-recovery.js",
   "mobile/src/app/_layout.tsx",
   "mobile/src/app/index.tsx",
+  "mobile/src/auth/account-api.ts",
+  "mobile/src/auth/account-gate.tsx",
+  "mobile/src/auth/account-session.ts",
+  "mobile/src/auth/secure-session-storage.ts",
+  "mobile/src/auth/session-storage.ts",
   "mobile/src/auth/google-proof.ts",
   "mobile/src/auth/google-sign-in.ts",
   "mobile/src/components/google-sign-in-proof.tsx",
+  "mobile/src/components/account-screen.tsx",
   "mobile/src/theme/colors.ts",
   "mobile/tsconfig.json",
 ];
@@ -29,6 +36,7 @@ const allowedFiles = new Set([
   "mobile/README.md",
   "mobile/tests/google-proof-config.test.cjs",
   "mobile/tests/google-proof.test.cjs",
+  "mobile/tests/account-session.test.cjs",
 ]);
 const allowedDirectories = new Set();
 for (const file of allowedFiles) {
@@ -39,7 +47,7 @@ for (const file of allowedFiles) {
 
 const findings = new Set();
 const inspectedFiles = new Set();
-const sensitiveVariable = /SECRET|PASSWORD|(?:^|_)TOKEN(?:_|$)|PRIVATE_KEY|DATABASE_URL|SUBJECT|ALLOWED_PRESENTERS|VERIFIER_ORIGIN|(?:GOOGLE.*CLIENT_ID|GOOGLE_PROOF_AUDIENCE)/;
+const sensitiveVariable = /SECRET|PASSWORD|(?:^|_)TOKEN(?:_|$)|PRIVATE_KEY|DATABASE_URL|SUBJECT|ALLOWED_PRESENTERS|(?:VERIFIER|ANDROID_ACCOUNT)_ORIGIN|(?:GOOGLE.*CLIENT_ID|GOOGLE_PROOF_AUDIENCE)/;
 const sensitiveContent = [
   /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|CERTIFICATE|PKCS12)-----/,
   /\bGOCSPX-[A-Za-z0-9_-]{12,}\b/,

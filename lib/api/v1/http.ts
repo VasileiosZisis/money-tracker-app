@@ -36,17 +36,17 @@ export function apiNoContent(requestId: string): Response {
 export function apiError(requestId: string, code: ApiErrorCode, options?: {
   retryAfterSeconds?: number;
   bearerChallenge?: boolean;
-  allowPost?: boolean;
+  allow?: "GET" | "POST";
 }): Response {
   const { status, message } = errors[code];
   const headers = responseHeaders(requestId);
   const delay = options?.retryAfterSeconds;
   if (delay !== undefined && Number.isSafeInteger(delay) && delay > 0) headers.set("Retry-After", String(delay));
   if (options?.bearerChallenge && status === 401) headers.set("WWW-Authenticate", "Bearer");
-  if (options?.allowPost) headers.set("Allow", "POST");
+  if (options?.allow) headers.set("Allow", options.allow);
   return Response.json({ error: { code, message, requestId } }, { status, headers });
 }
 
 export function mobileMethodNotAllowed(): Response {
-  return apiError(createApiRequestId(), "METHOD_NOT_ALLOWED", { allowPost: true });
+  return apiError(createApiRequestId(), "METHOD_NOT_ALLOWED", { allow: "POST" });
 }

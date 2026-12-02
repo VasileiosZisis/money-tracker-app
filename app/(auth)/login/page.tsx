@@ -9,6 +9,7 @@ import { getSession } from "@/lib/auth/session";
 import { HomepageBrand } from "@/components/homepage/homepage-parts";
 import { buttonVariants } from "@/components/ui/button";
 import { db } from "@/lib/db";
+import { resolveAccountSetup } from "@/lib/server/account-setup";
 import { pageMetadata } from "@/lib/site/metadata";
 
 import styles from "./login-header.module.css";
@@ -34,12 +35,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       },
     });
 
-    if (user?.hasCompletedSetup && user.timeZone) {
-      redirect("/dashboard");
-    }
-
-    if (user && (!user.hasCompletedSetup || !user.timeZone)) {
-      redirect("/setup");
+    if (user) {
+      redirect(resolveAccountSetup(user).setupStatus === "COMPLETE" ? "/dashboard" : "/setup");
     }
   }
 

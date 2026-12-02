@@ -106,6 +106,13 @@ per-session refresh history and single-use challenges. See the
 [mobile session foundation](MOBILE_SESSION_FOUNDATION.md) for the Task 5A
 source status, lifecycle rules, and database verification gates.
 
+`GET /api/v1/me` uses only the authenticated mobile bearer identity. It
+shares the web setup-state decision, returns only account preferences and
+account-local dates, and works before setup is complete. Native account
+queries are scoped to one session lifecycle. Refresh credentials stay in
+device-only SecureStore, with a separate non-secret local sign-out marker.
+Browser setup uses its own authenticated web session.
+
 Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required
