@@ -6,9 +6,18 @@ and environment decisions are recorded in [TECH_DECISIONS.md](TECH_DECISIONS.md)
 
 ## Deployment
 
-Vercel deploys automatically on Git pushes. `main` is the Production branch;
-all other branches use Preview. Local commits do not deploy, and commit messages
-do not require a deployment marker. Keep the Ignored Build Step set to Automatic.
+Vercel builds Git pushes automatically except on the exact `mobile-dev` branch.
+`main` is the Production branch. Other eligible branches, including
+`codex/preview`, use Preview. Local commits do not deploy, and commit messages
+do not require a deployment marker.
+
+Keep the project's **Ignored Build Step** set to **Custom** with this rule.
+Exit code `0` skips the build for `mobile-dev`. Exit code `1` lets every other
+branch proceed through the existing deployment flow.
+
+```bash
+if [ "$VERCEL_GIT_COMMIT_REF" = "mobile-dev" ]; then exit 0; else exit 1; fi
+```
 
 ### Environment separation
 
