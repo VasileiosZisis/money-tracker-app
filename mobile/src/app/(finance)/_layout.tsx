@@ -3,14 +3,14 @@ import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { JetBrainsMono_500Medium } from "@expo-google-fonts/jetbrains-mono/500Medium";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { NativeTabs } from "expo-router/native-tabs";
 import { useColorScheme } from "react-native";
 
 import { useConfiguredAccountGate } from "@/auth/account-gate";
 import { FinanceContext } from "@/finance/finance-context";
 import { colors } from "@/theme/colors";
 
-export const unstable_settings = { initialRouteName: "dashboard" };
+export const unstable_settings = { anchor: "dashboard" };
 
 export default function FinancialLayout() {
   const gate = useConfiguredAccountGate();
@@ -26,15 +26,15 @@ export default function FinancialLayout() {
         recovering: gate?.state.busy ?? false, retryAccount: () => { void gate?.session.revalidate(true); } }}>
         <NativeTabs tintColor={palette.primary} backgroundColor={palette.card}>
           <NativeTabs.Trigger name="dashboard">
-            <NativeTabs.Trigger.Icon sf="chart.bar" md="space_dashboard" />
+            <NativeTabs.Trigger.Icon sf="chart.bar" drawable="ic_menu_sort_by_size" />
             <NativeTabs.Trigger.Label>Dashboard</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
           <NativeTabs.Trigger name="transactions">
-            <NativeTabs.Trigger.Icon sf="list.bullet" md="receipt_long" />
+            <NativeTabs.Trigger.Icon sf="list.bullet" drawable="ic_menu_agenda" />
             <NativeTabs.Trigger.Label>Transactions</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
           <NativeTabs.Trigger name="account">
-            <NativeTabs.Trigger.Icon sf="person.crop.circle" md="account_circle" />
+            <NativeTabs.Trigger.Icon sf="person.crop.circle" drawable="ic_menu_myplaces" />
             <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
         </NativeTabs>

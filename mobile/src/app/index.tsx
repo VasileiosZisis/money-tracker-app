@@ -2,6 +2,7 @@ import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { isRunningInExpoGo } from "expo";
 import { useFonts } from "expo-font";
+import { Redirect } from "expo-router";
 import { Image, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -15,6 +16,8 @@ export default function WelcomeScreen() {
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_600SemiBold });
   const showGoogleProof = __DEV__ && !isRunningInExpoGo();
   const accountGate = useConfiguredAccountGate();
+
+  if (accountGate?.session.getFinancialScope()) return <Redirect href="/(finance)/dashboard" />;
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>

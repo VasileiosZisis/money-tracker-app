@@ -14,9 +14,7 @@ function RootStack() {
     <>
       <StatusBar style={theme === "dark" ? "light" : "dark"} />
       <Stack screenOptions={{ contentStyle: { backgroundColor: colors[theme].background } }}>
-        <Stack.Protected guard={!canRead}>
-          <Stack.Screen name="index" options={{ headerShown: false }} />
-        </Stack.Protected>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={canRead}>
           <Stack.Screen name="(finance)" options={{ headerShown: false }} />
         </Stack.Protected>
