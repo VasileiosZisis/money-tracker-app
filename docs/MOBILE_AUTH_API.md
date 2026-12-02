@@ -188,8 +188,17 @@ disabled for these checks. The signed Android development APK built from
 `d370f6e` matches the development Google registration. Its Android bundle
 compiled and was served through the private HTTPS relay. Browser setup
 requires a separate web session and advertises the expected isolated Google
-callback. Positive Google sign-in and browser setup on the physical Android
-device remain the acceptance gates.
+callback.
+
+On December 2, 2026, the signed Android app authenticated the enrolled
+Google account against a fresh isolated Neon project. The device displayed
+`EUR`, `Asia/Nicosia`, and completed setup from `GET /api/v1/me`. After the
+test account's time zone was cleared, the app opened web setup. The owner
+signed into the browser independently, saved the time zone, and saw the
+completed setup in the native app on return. Closing and reopening the app
+restored the account without another Google prompt. PostgreSQL recorded one
+refresh rotation and a revoked session with zero active mobile sessions
+after device logout. Production enablement is a separate release decision.
 
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,

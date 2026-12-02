@@ -618,10 +618,11 @@ from development and from the completed web release.
 ### 4. Add The Account Endpoint And Native Session Gate
 
 The endpoint and native session flow are implemented on `mobile-dev`.
-The isolated Neon pool and loopback ingress results are recorded under
+On December 2, 2026, a physical signed Android build passed Google sign-in,
+the existing account read, browser time-zone setup, session restoration and
+device logout against isolated Neon. See
 [Task 5E](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification).
-Signed Android sign-in with a live isolated account remains the acceptance
-gate. Preserve the existing standalone Google proof as separate evidence.
+The standalone Google proof remains separate evidence.
 
 - **Objective and dependency** — Connect the Expo session bootstrap to the
   approved Google flow and shared preferences. Depends on tasks 1–3.

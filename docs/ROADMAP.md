@@ -15,10 +15,10 @@ The first mobile milestone is an internal Android MVP for existing CashContour
 users, built on the shared React Native and Expo app for Android and iOS.
 The signed Android Google proof and the direct PostgreSQL mobile migration
 and session checks are complete. The independent web remediation shipped and
-is integrated into `mobile-dev`. The next milestone is Google sign-in from
-the signed Android app and a verified read of the existing CashContour
-account through `GET /api/v1/me` in an isolated environment. Continue with
-financial APIs after the account flow. See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
+is integrated into `mobile-dev`. The signed Android account flow passed in
+an isolated environment, including Google sign-in, `GET /api/v1/me`, browser
+setup, session restoration, and device logout. The next implementation
+milestone is shared financial reads. See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
 
 Physical signed iOS verification is deferred until a test iPhone and Apple
 Developer Program access are available. It remains required before an iOS

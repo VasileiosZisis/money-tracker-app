@@ -7,8 +7,8 @@ uses the native Google sign-in module to open an existing isolated CashContour
 account. It displays the currency, time zone and setup status from `GET /api/v1/me`.
 
 Android is the primary MVP development and verification platform for the
-shared React Native and Expo app. The standalone Android Google proof is
-complete. Full account sign-in on a physical Android device is still pending.
+shared React Native and Expo app. The standalone Android Google proof and the
+isolated account flow on a signed physical Android device are verified.
 The shared mobile authentication backend and financial APIs follow
 the Android verification schedule in the
 [mobile implementation plan](../docs/MOBILE_IMPLEMENTATION_PLAN.md#milestone-order).
