@@ -234,6 +234,14 @@ deleted. The dashboard totals matched an independent database sum over the
 same account month. The web Monthly Snapshot and mobile endpoint use the same
 server operation for those totals.
 
+During the financial-read pilot, the signed Android APK displayed the
+expected fictional income of EUR 1,234.56, expenses of EUR 460.73, and net of EUR 773.83.
+The device confirmed pull-to-refresh, loading another transaction page, finding
+an archived purchase through its category filter, and returning to Google
+sign-in after sign-out. The isolated database recorded the device session as
+revoked with zero active device sessions. The pilot project, private routes,
+local processes, and temporary credentials were removed after verification.
+
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,
   cache headers, request IDs, retry hints, and absence of CORS or cookie
