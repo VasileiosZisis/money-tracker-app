@@ -1,4 +1,4 @@
-import { apiData, apiError, createApiRequestId } from "@/lib/api/v1/http";
+import { apiData, apiError } from "@/lib/api/v1/http";
 import { requireMobileBearer } from "@/lib/api/v1/mobile-bearer";
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { AccountNotFoundError, loadAccountPreferences } from "@/lib/server/account-preferences";
@@ -35,11 +35,4 @@ export async function GET(request: Request) {
   }
 }
 
-export function OPTIONS() {
-  return apiError(createApiRequestId(), "METHOD_NOT_ALLOWED", { allow: "GET" });
-}
-
-export function HEAD() {
-  const response = OPTIONS();
-  return new Response(null, { status: response.status, headers: response.headers });
-}
+export { readOptions as OPTIONS, readHead as HEAD } from "@/lib/api/v1/http";

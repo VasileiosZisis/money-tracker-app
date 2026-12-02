@@ -11,10 +11,10 @@ import {
   type ActionResult,
   type ActionResultWithData,
 } from "@/lib/actions/result";
-import { getMonthRange } from "@/lib/dates/month";
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { readCategoryReferences, readTransactions } from "@/lib/server/financial-reads";
 import { transactionInputSchema, transactionTypeSchema } from "@/lib/validators/transaction";
 import { subcategoryIdSchema } from "@/lib/validators/subcategory";
 
@@ -40,37 +40,7 @@ export async function listTransactions(params: {
 }) {
   const userId = await getUserIdOrThrow();
   const parsed = listTransactionsParamsSchema.parse(params);
-  const { start, endExclusive } = getMonthRange(parsed.month);
-
-  const transactions = await db.transaction.findMany({
-    where: {
-      userId,
-      localDate: {
-        gte: start,
-        lt: endExclusive,
-      },
-      type: parsed.type,
-      categoryId: parsed.categoryId,
-      subcategoryId: parsed.subcategoryId,
-    },
-    include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          type: true,
-          isArchived: true,
-        },
-      },
-      subcategory: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-    },
-    orderBy: [{ localDate: "desc" }, { createdAt: "desc" }],
-  });
+  const transactions = await readTransactions(userId, parsed);
 
   return transactions.map((transaction) => ({
     id: transaction.id,
@@ -95,23 +65,7 @@ export async function getTransactionFormMeta() {
   const userId = await getUserIdOrThrow();
 
   const [categories, user] = await Promise.all([
-    db.category.findMany({
-      where: { userId },
-      select: {
-        id: true,
-        name: true,
-        type: true,
-        isArchived: true,
-        subcategories: {
-          select: {
-            id: true,
-            name: true,
-          },
-          orderBy: { name: "asc" },
-        },
-      },
-      orderBy: [{ type: "asc" }, { name: "asc" }],
-    }),
+    readCategoryReferences(userId, { includeArchived: true }),
     db.user.findUnique({
       where: { id: userId },
       select: {

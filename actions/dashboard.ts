@@ -24,6 +24,7 @@ import {
   type DashboardAttentionItem,
 } from "@/lib/dashboard/attention";
 import { db } from "@/lib/db";
+import { readMonthlyActuals, transactionMonthDates } from "@/lib/server/financial-reads";
 import {
   buildForecastMonthContext,
   computeForecastSummary,
@@ -628,13 +629,13 @@ async function loadDashboardMonthData(
     referenceDate,
   });
   const { start, endExclusive } = getMonthRange(month);
+  const actualMonthDates = transactionMonthDates(month);
   const earliestHistoryMonth =
     forecastMonthContext.trailingFullMonths[0] ?? forecastMonthContext.selectedMonth;
   const historyStart = getMonthRange(earliestHistoryMonth).start;
 
   const [
-    incomeAggregate,
-    expenseAggregate,
+    actuals,
     recentTransactions,
     monthlyChartTransactions,
     forecastTransactions,
@@ -644,39 +645,11 @@ async function loadDashboardMonthData(
     plannedIncomeLinkCandidateTransactions,
     latestTransactionEntry,
   ] = await Promise.all([
-    db.transaction.aggregate({
-      where: {
-        userId,
-        type: "INCOME",
-        localDate: {
-          gte: start,
-          lt: endExclusive,
-        },
-      },
-      _sum: {
-        amount: true,
-      },
-    }),
-    db.transaction.aggregate({
-      where: {
-        userId,
-        type: "EXPENSE",
-        localDate: {
-          gte: start,
-          lt: endExclusive,
-        },
-      },
-      _sum: {
-        amount: true,
-      },
-    }),
+    readMonthlyActuals(userId, month),
     db.transaction.findMany({
       where: {
         userId,
-        localDate: {
-          gte: start,
-          lt: endExclusive,
-        },
+        localDate: actualMonthDates,
       },
       include: {
         category: {
@@ -697,10 +670,7 @@ async function loadDashboardMonthData(
     db.transaction.findMany({
       where: {
         userId,
-        localDate: {
-          gte: start,
-          lt: endExclusive,
-        },
+        localDate: actualMonthDates,
       },
       select: {
         type: true,
@@ -895,8 +865,7 @@ async function loadDashboardMonthData(
     }),
   ]);
 
-  const incomeSum = incomeAggregate._sum.amount ?? new Prisma.Decimal(0);
-  const expenseSum = expenseAggregate._sum.amount ?? new Prisma.Decimal(0);
+  const { income: incomeSum, expense: expenseSum } = actuals;
   const forecastPlannedBills = plannedBills.map((plannedBill) => ({
     amount: plannedBill.amount,
     dueDayOfMonth: plannedBill.dueDayOfMonth,
@@ -1075,7 +1044,7 @@ async function loadDashboardMonthData(
     currency,
     incomeSum,
     expenseSum,
-    netLeft: incomeSum.minus(expenseSum),
+    netLeft: actuals.net,
     chartSeries,
     chartYAxisMax,
     spendingByCategory,

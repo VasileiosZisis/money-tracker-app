@@ -1,0 +1,162 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { AccountApiError, type Transaction, type TransactionType } from "@/auth/account-api";
+import { useFinance } from "@/finance/finance-context";
+import { adjacentMonth, formatLocalDate, formatMoney, formatPeriod } from "@/finance/format";
+import { FinancialSessionMessage, FinanceButton, ReadMessage } from "@/finance/read-states";
+import { TransactionFilter, type FilterOption } from "@/finance/transaction-filter";
+
+type Filters = { type?: TransactionType; categoryId?: string; subcategoryId?: string };
+type Selector = "type" | "categoryId" | "subcategoryId";
+type Continuation = { month: string; cursor: string };
+const titles = { type: "Transaction type", categoryId: "Category", subcategoryId: "Subcategory" };
+const types: FilterOption[] = [{ id: null, label: "All types" }, { id: "INCOME", label: "Income" }, { id: "EXPENSE", label: "Expense" }];
+const noCategories = [{ id: null, label: "All categories" }];
+const noSubcategories = [{ id: null, label: "All subcategories" }];
+
+function TransactionRow({ transaction, currency }: { transaction: Transaction; currency: string }) {
+  const { palette, fontsLoaded } = useFinance();
+  const { amount, type, localDate, category, subcategory, source, note } = transaction;
+  const income = type === "INCOME";
+  const classification = [category.name, subcategory?.name, category.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
+  const secondary = source ? classification : [subcategory?.name, category.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
+  const signedAmount = formatMoney(income ? amount : "-" + amount, currency);
+  return (
+    <View
+      accessible
+      accessibilityLabel={[income ? "Income" : "Expense", signedAmount, classification, source, formatLocalDate(localDate), note].filter(Boolean).join(", ")}
+      style={[styles.row, { borderColor: palette.border, backgroundColor: palette.card }]}
+    >
+      <View style={styles.rowTop}>
+        <Text style={[styles.rowTitle, { color: palette.foreground, fontFamily: fontsLoaded ? "Inter_600SemiBold" : undefined }]}>{source || category.name}</Text>
+        <Text style={[styles.amount, { color: income ? palette.success : palette.destructive, fontFamily: fontsLoaded ? "JetBrainsMono_500Medium" : undefined }]}>
+          {signedAmount}
+        </Text>
+      </View>
+      {secondary && <Text style={{ color: palette.mutedForeground }}>{secondary}</Text>}
+      <Text style={{ color: palette.mutedForeground }}>{formatLocalDate(localDate)}</Text>
+      {note && <Text style={{ color: palette.mutedForeground }}>{note}</Text>}
+    </View>
+  );
+}
+
+export default function TransactionsScreen() {
+  const { scope, account, palette, fontsLoaded } = useFinance();
+  const [selectedMonth, setSelectedMonth] = useState<string>();
+  const [filters, setFilters] = useState<Filters>({});
+  const [selector, setSelector] = useState<Selector | null>(null);
+  const month = selectedMonth ?? account.currentMonth;
+  const categories = useQuery({
+    queryKey: ["finance", "categories", filters.type],
+    queryFn: ({ signal }) => scope.categories(filters.type, signal),
+    staleTime: 30_000,
+    enabled: scope.ready,
+  });
+  const history = useInfiniteQuery({
+    queryKey: ["finance", "transactions", month, account.currency, filters.type, filters.categoryId, filters.subcategoryId],
+    queryFn: ({ signal, pageParam }) => scope.transactions({ ...filters, month, ...pageParam }, signal),
+    initialPageParam: null as Continuation | null,
+    getNextPageParam: (last) => last.nextCursor ? { cursor: last.nextCursor, month: last.month } : undefined,
+    staleTime: 30_000,
+    enabled: scope.ready,
+  });
+  if (!scope.ready) {
+    return <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: palette.background }}>
+      <FinancialSessionMessage />
+    </SafeAreaView>;
+  }
+  const distinct = new Map<string, Transaction>();
+  for (const page of history.data?.pages ?? []) {
+    for (const item of page.items) if (!distinct.has(item.id)) distinct.set(item.id, item);
+  }
+  const rows = [...distinct.values()];
+  const activeCategory = categories.data?.find((item) => item.id === filters.categoryId);
+  const availableCategories = activeCategory ? [activeCategory] : categories.data ?? [];
+  const availableSubcategories = availableCategories.flatMap((category) => category.subcategories.map((item) => ({
+    ...item, label: item.name, detail: activeCategory ? undefined : category.name,
+  })));
+  const categoryOptions = [...noCategories, ...(categories.data ?? []).map((item) => ({
+    id: item.id, label: item.name, detail: item.isArchived ? "Archived" : undefined,
+  }))];
+  const options = { type: types, categoryId: categoryOptions, subcategoryId: [...noSubcategories, ...availableSubcategories] };
+
+  function choose(id: string | null) {
+    const value = id ?? undefined;
+    if (selector === "type") setFilters({ type: id === "INCOME" || id === "EXPENSE" ? id : undefined });
+    if (selector === "categoryId") setFilters({ type: filters.type, categoryId: value });
+    if (selector === "subcategoryId") setFilters({ ...filters, subcategoryId: value });
+    setSelector(null);
+  }
+
+  function refresh() {
+    void history.refetch();
+    void categories.refetch();
+  }
+
+  const hasData = history.data !== undefined;
+  const cursorRejected = history.error instanceof AccountApiError && history.error.code === "INVALID_CURSOR";
+  const filterRejected = history.error instanceof AccountApiError && history.error.code === "VALIDATION_FAILED";
+  const activeType = types.find((type) => type.id === filters.type);
+  const activeSubcategory = availableSubcategories.find((item) => item.id === filters.subcategoryId);
+  const prev = adjacentMonth(month, -1);
+  const next = adjacentMonth(month, 1);
+  return (
+    <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: palette.background }}>
+      <FlatList
+        contentContainerStyle={styles.content}
+        data={rows}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <TransactionRow transaction={item} currency={history.data?.pages[0]?.currency ?? account.currency} />}
+        refreshControl={<RefreshControl refreshing={history.isRefetching} onRefresh={refresh} tintColor={palette.primary} colors={[palette.primary]} />}
+        ListHeaderComponent={(
+          <View style={styles.controls}>
+            <Text accessibilityRole="header" style={[styles.title, { color: palette.foreground, fontFamily: fontsLoaded ? "Inter_600SemiBold" : undefined }]}>Transactions</Text>
+            <View style={styles.month}>
+              <FinanceButton label="‹" accessibilityLabel="Previous month" onPress={() => setSelectedMonth(prev)} disabled={prev === month} />
+              <Text accessibilityLiveRegion="polite" style={[styles.period, { color: palette.foreground }]}>{formatPeriod(month)}</Text>
+              <FinanceButton label="›" accessibilityLabel="Next month" onPress={() => setSelectedMonth(next)} disabled={next === month} />
+            </View>
+            <View style={styles.filters}>
+              <FinanceButton label={activeType?.label ?? "All types"} onPress={() => setSelector("type")} selected={!!filters.type} />
+              <FinanceButton label={activeCategory?.name ?? (filters.categoryId ? "Selected category" : "All categories")} onPress={() => setSelector("categoryId")} selected={!!filters.categoryId} disabled={!categories.data} />
+              <FinanceButton label={activeSubcategory?.name ?? (filters.subcategoryId ? "Selected subcategory" : "All subcategories")} onPress={() => setSelector("subcategoryId")} selected={!!filters.subcategoryId} disabled={!categories.data} />
+              {selectedMonth !== undefined && <FinanceButton label="This month" onPress={() => setSelectedMonth(undefined)} />}
+            </View>
+            {categories.isPending && <ReadMessage message="Loading classification filters…" busy />}
+            {categories.isError && <ReadMessage message="Couldn’t refresh classification filters." onRetry={() => void categories.refetch()} />}
+            {filterRejected && <ReadMessage message="These filters are no longer available." retryLabel="Clear filters" onRetry={() => setFilters({})} />}
+            {history.isRefetchError && !filterRejected && <ReadMessage message="Couldn’t refresh transactions." onRetry={refresh} />}
+          </View>)}
+        ListEmptyComponent={
+          history.isPending ? <ReadMessage message="Loading transactions…" busy />
+            : history.isError && !hasData && !filterRejected ? <ReadMessage message="Couldn’t load transactions." onRetry={refresh} />
+              : history.isSuccess ? <ReadMessage message="No transactions match these filters." /> : undefined
+        }
+        ListFooterComponent={history.hasNextPage ? (
+          <View style={styles.footer}>
+            {cursorRejected ? <ReadMessage message="This list changed." retryLabel="Refresh transactions" onRetry={refresh} />
+              : history.isFetchNextPageError ? <ReadMessage message="Couldn’t load more transactions." onRetry={() => void history.fetchNextPage()} />
+                : <FinanceButton label={history.isFetchingNextPage ? "Loading more…" : "Load more"} onPress={() => void history.fetchNextPage()} disabled={history.isFetching} />}
+        </View>) : undefined}
+      />
+      {selector && <TransactionFilter title={titles[selector]} options={options[selector]} selected={filters[selector] ?? null} onSelect={choose} onClose={() => setSelector(null)} />}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 20 },
+  controls: { gap: 14, marginBottom: 16 },
+  title: { fontSize: 30, fontWeight: "600" },
+  month: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  period: { fontSize: 18, fontWeight: "600", flexShrink: 1, textAlign: "center" },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  row: { padding: 14, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, marginBottom: 9, gap: 4 },
+  rowTop: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", gap: 7 },
+  rowTitle: { fontSize: 16, fontWeight: "600", flexShrink: 1 },
+  amount: { flexShrink: 1, fontSize: 16, textAlign: "right" },
+  footer: { paddingVertical: 10 },
+});

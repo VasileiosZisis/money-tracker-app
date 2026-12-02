@@ -44,10 +44,13 @@ disposable PostgreSQL 17.12, then completed teardown.
 passed web-only migration replay and all 11 web Prisma cases on a separate
 fixture and verified teardown. The [independent web remediation](MOBILE_DATABASE_TRANSACTION_SAFETY.md#independent-web-remediation-release-plan)
 shipped on `main` at `7551a6f756cf0fe7abd329e51c48f05965833a97` and is integrated
-into `mobile-dev`. The intended mobile pooler, deployed mobile API ingress and
-the signed Android end-to-end account flow still need verification. Both
-mobile migrations remain unapplied to application databases and the mobile
-authentication API stays disabled.
+into `mobile-dev`. The [isolated Android account pilot](MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification)
+verified the Neon transaction pooler, private mobile API ingress, signed
+Android sign-in, web setup handoff, session restore, and sign-out.
+Tasks 5 and 7 add [shared financial reads](MOBILE_AUTH_API.md#financial-reads)
+and the native Dashboard and Transactions views. The mobile migrations remain
+unapplied to production and shared Preview, and the production mobile API
+stays disabled.
 Signed physical iOS verification remains mandatory before iOS release.
 
 ## Architecture And Scope
@@ -76,7 +79,7 @@ locked safeguards live in the [Product Spec](PRODUCT_SPEC.md) and
 
 1. **Complete.** Close Android authentication verification after the
    signed-device proof, 14 automated proof tests, mobile lint, and typecheck pass.
-2. Connect the existing authentication backend to the signed Android app.
+2. **Complete.** Connect the existing authentication backend to the signed Android app.
    An existing CashContour user can sign in and see their real account profile,
    currency, time zone and setup status on an isolated non-production API.
    Complete this account flow before adding financial read and write screens.
@@ -666,6 +669,10 @@ preferences. Finish these integration prerequisites before exercising the app:
 
 ### 5. Add Shared Reads And Versioned Data Routes
 
+- **Implementation** — The three setup-gated GETs share the web's actuals,
+  category references, and transaction reads. The
+  [financial read contract](MOBILE_AUTH_API.md#financial-reads) documents
+  filters, archived history, Decimal strings, and cursor configuration.
 - **Objective and dependency** — Expose the actuals summary, categories, and
   filtered transaction list after the setup guard is available.
 - **Files and required behavior** — Extract read operations from
@@ -706,6 +713,10 @@ preferences. Finish these integration prerequisites before exercising the app:
 
 ### 7. Build Native Dashboard And Transaction Views
 
+- **Implementation** — Dashboard, Transactions, and Account use native tabs.
+  The dashboard shows actuals and the history uses month and classification
+  filters. A per-session query cache keeps refreshed data within the signed-in
+  session and clears it on sign-out.
 - **Objective and dependency** — Show setup-gated account data after tasks 4–5.
 - **Files and required behavior** — Add dashboard and transactions routes,
   native financial rows, filter controls, query hooks, and theme tokens.

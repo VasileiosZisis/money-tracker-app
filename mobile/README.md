@@ -41,8 +41,16 @@ opens the existing browser setup page when needed. The browser uses its own
 Google sign-in, and returning to the app refetches the same mobile account.
 Signing out immediately hides that account and clears local session access.
 If the server cannot confirm revocation, the app reports that separately.
+
+After setup, Dashboard shows the current account month's actual income,
+expenses, and net. Transactions can be filtered by month, type, category or
+subcategory, with archived categories available in history. Pull down to
+refresh either view and use Load more to continue through the filtered list.
+The [financial read contract](../docs/MOBILE_AUTH_API.md#financial-reads)
+describes the API and its server-only cursor configuration.
+
 From the repository root, `node --import tsx --test mobile/tests/account-session.test.cjs`
-runs the targeted native session tests after both package installs.
+runs the targeted native session and formatting tests after both package installs.
 
 ## Run locally
 

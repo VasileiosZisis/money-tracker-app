@@ -113,6 +113,13 @@ queries are scoped to one session lifecycle. Refresh credentials stay in
 device-only SecureStore, with a separate non-secret local sign-out marker.
 Browser setup uses its own authenticated web session.
 
+Financial reads enforce completed setup after validating the bearer session.
+Native Dashboard and Transactions reuse server-only web read operations.
+Totals cross the API boundary as Decimal strings. Transaction continuations
+carry the account-local month and use an account-and-filter-bound cursor.
+Financial query caches are in memory for one session and are cleared at
+sign-out or when the account loses completed setup.
+
 Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required

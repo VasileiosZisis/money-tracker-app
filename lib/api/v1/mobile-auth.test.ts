@@ -4,6 +4,7 @@ import { createRequire, register } from "node:module";
 import { beforeEach, mock, test } from "node:test";
 
 import { digestKey, fake, initialTime, resetLifecycleTestDatabase } from "@/lib/auth/mobile/lifecycle-test-db";
+import { Prisma } from "@/generated/prisma/client";
 
 // Use NextAuth's actual CommonJS provider export in the plain Node worker.
 const loadCommonJs = createRequire(import.meta.url);
@@ -13,7 +14,15 @@ const accountLookup = mock.fn(async ({ where }: { where: { id: string } }) =>
     where.id === "incomplete" ? { currency: "USD", hasCompletedSetup: false, timeZone: "America/Los_Angeles" } :
       where.id === "fixture-api-user" ? { currency: "EUR", hasCompletedSetup: true, timeZone: "Pacific/Auckland" } : null,
 );
-export const db = { user: { findUnique: accountLookup } };
+const financialGroup = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+const financialCategories = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+const financialTransactions = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+export const db = {
+  user: { findUnique: accountLookup },
+  transaction: { groupBy: financialGroup, findMany: financialTransactions },
+  category: { findMany: financialCategories, findFirst: async () => null },
+  subcategory: { findFirst: async () => null },
+};
 const overrides = new Map([
   ["server-only", "data:text/javascript,export%20%7B%7D"],
   ["@/lib/auth/mobile/mobile-pool", new URL("../../auth/mobile/lifecycle-test-db.ts", import.meta.url).href],
@@ -67,6 +76,10 @@ mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
 
 beforeEach(() => {
   accountLookup.mock.resetCalls();
+  financialGroup.mock.resetCalls();
+  financialCategories.mock.resetCalls();
+  financialTransactions.mock.resetCalls();
+  process.env.MOBILE_TRANSACTION_CURSOR_SECRET = Buffer.alloc(32, 54).toString("base64url");
   delete process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
   resetLifecycleTestDatabase();
   fake.state.users.add(userId);
@@ -78,6 +91,121 @@ beforeEach(() => {
   process.env.MOBILE_RATE_LIMIT_KEY_SECRET = Buffer.alloc(32, 73).toString("base64url");
   process.env.MOBILE_GOOGLE_AUDIENCE = audience;
   process.env.MOBILE_GOOGLE_ALLOWED_PRESENTERS = presenter;
+});
+
+function financialRequest(route: string, token: string | null, query = "") {
+  return new Request("https://app.example.invalid/api/v1/" + route + query, {
+    headers: token ? { Authorization: "Bearer " + token, "x-user-id": "foreign" } : { cookie: "next-auth.session-token=fixture" },
+  });
+}
+
+test("financial handlers require an enabled bearer session and complete setup before any finance query", async () => {
+  const { dashboardGet, categoriesGet, transactionsGet } = await import("./financial-reads");
+  const { accessToken } = sessionFixture();
+  for (const [path, get] of [["dashboard", dashboardGet], ["categories", categoriesGet], ["transactions", transactionsGet]] as const) {
+    await expectFailure(await get(financialRequest(path, null)), 401, "UNAUTHENTICATED");
+    process.env.MOBILE_AUTH_API_ENABLED = "false";
+    await expectFailure(await get(financialRequest(path, accessToken)), 503, "TEMPORARILY_UNAVAILABLE");
+    process.env.MOBILE_AUTH_API_ENABLED = "true";
+    fake.state.users.add("legacy");
+    fake.state.sessions.get("device-a")!.userId = "legacy";
+    await expectFailure(await get(financialRequest(path, accessToken)), 403, "SETUP_REQUIRED");
+    fake.state.sessions.get("device-a")!.userId = userId;
+  }
+  assert.equal(financialGroup.mock.callCount(), 0);
+  assert.equal(financialCategories.mock.callCount(), 0);
+  assert.equal(financialTransactions.mock.callCount(), 0);
+});
+
+test("dashboard uses only owned account-month transactions, preserves future dates and returns exact negative net", async () => {
+  const { dashboardGet } = await import("./financial-reads");
+  const auth = sessionFixture();
+  // UTC is still November while the owner in Auckland has entered December.
+  mock.timers.setTime(Date.parse("2026-11-30T12:05:00Z"));
+  const row = fake.state.sessions.get("device-a")!;
+  const original = row.accessExpiresAt;
+  row.accessExpiresAt = new Date("2026-12-01T10:00:00Z");
+  row.absoluteExpiresAt = new Date("2026-12-02T10:00:00Z");
+  financialGroup.mock.mockImplementationOnce(async () => [
+    { type: "INCOME", _sum: { amount: new Prisma.Decimal("999999999999.98") } },
+    { type: "EXPENSE", _sum: { amount: new Prisma.Decimal("999999999999.99") } },
+  ]);
+  try {
+    const response = await dashboardGet(financialRequest("dashboard", auth.accessToken));
+    assert.equal(response.status, 200);
+    commonHeaders(response);
+    assert.deepEqual(financialGroup.mock.calls[0].arguments[0], {
+      by: ["type"], where: { userId, localDate: { gte: "2026-12-01", lt: "2027-01-01" } }, _sum: { amount: true },
+    });
+    assert.deepEqual((await response.json()).data, {
+      month: "2026-12", localDate: "2026-12-01", currency: "EUR", actualIncome: "999999999999.98",
+      actualExpense: "999999999999.99", netLeft: "-0.01",
+    });
+    const empty = await dashboardGet(financialRequest("dashboard", auth.accessToken));
+    assert.equal((await empty.json()).data.netLeft, "0.00");
+  } finally {
+    row.accessExpiresAt = original;
+    mock.timers.setTime(initialTime);
+  }
+});
+
+test("category defaults exclude archives and transaction filter validation gives no ownership information", async () => {
+  const { categoriesGet, transactionsGet } = await import("./financial-reads");
+  const { accessToken } = sessionFixture();
+  const initial = await categoriesGet(financialRequest("categories", accessToken));
+  assert.equal(initial.status, 200);
+  commonHeaders(initial);
+  const filtered = await categoriesGet(financialRequest("categories", accessToken, "?includeArchived=true&type=EXPENSE"));
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(financialCategories.mock.calls.map((call) => (call.arguments[0] as { where: unknown }).where), [
+    { userId, type: undefined, isArchived: false }, { userId, type: "EXPENSE", isArchived: undefined },
+  ]);
+  for (const query of ["?type=INCOME&ty%70e=EXPENSE", "?limit=0", "?page=2", "?categoryId=%FF"]) {
+    await expectFailure(await transactionsGet(financialRequest("transactions", accessToken, query)), 400, "INVALID_REQUEST");
+  }
+  const failures = [];
+  for (const id of ["missing-category", "foreign-category"]) {
+    const response = await transactionsGet(financialRequest("transactions", accessToken, "?categoryId=" + id));
+    assert.equal(response.status, 422);
+    failures.push((await response.json()).error.fieldErrors);
+  }
+  assert.deepEqual(failures[0], failures[1]);
+  assert.equal(financialTransactions.mock.callCount(), 0);
+});
+
+test("transaction cursors use a strict tie-breaking tuple and reject changed scopes before listing", async () => {
+  const { transactionsGet } = await import("./financial-reads");
+  const { accessToken } = sessionFixture();
+  const dated = new Date("2026-11-26T01:02:03.456Z");
+  const row = {
+    id: "row-b", type: "EXPENSE", amount: new Prisma.Decimal("5.01"), localDate: "2026-11-26", createdAt: dated,
+    category: { id: "archived", type: "EXPENSE", name: "Books", isArchived: true }, subcategory: null, source: null, note: null,
+  };
+  financialTransactions.mock.mockImplementationOnce(async () => [row, { ...row, id: "row-a" }]);
+  const response = await transactionsGet(financialRequest("transactions", accessToken, "?limit=1"));
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.equal(data.items[0].amount, "5.01");
+  assert.equal(data.items[0].category.isArchived, true);
+  assert.equal(data.items[0].createdAt, undefined);
+  assert.equal(data.month, "2026-11");
+  const continueQuery = "?month=2026-11&limit=1&cursor=" + data.nextCursor;
+  for (const query of [
+    continueQuery.replace("2026-11", "2026-10"), continueQuery.replace("limit=1", "limit=2"),
+    continueQuery + "&type=EXPENSE", continueQuery + "a", continueQuery.replace("month=2026-11&", ""),
+  ]) await expectFailure(await transactionsGet(financialRequest("transactions", accessToken, query)), 400, "INVALID_CURSOR");
+  assert.equal(financialTransactions.mock.callCount(), 1);
+  financialTransactions.mock.mockImplementationOnce(async () => [{ ...row, id: "row-a" }]);
+  const next = await transactionsGet(financialRequest("transactions", accessToken, continueQuery));
+  assert.equal(next.status, 200);
+  assert.equal((await next.json()).data.nextCursor, null);
+  const executed = financialTransactions.mock.calls[1].arguments[0] as { cursor?: unknown; where: { AND: { OR: unknown[] }[] } };
+  assert.equal(executed.cursor, undefined);
+  assert.deepEqual(executed.where.AND[1].OR, [
+    { localDate: { lt: row.localDate } },
+    { localDate: row.localDate, createdAt: { lt: dated } },
+    { localDate: row.localDate, createdAt: dated, id: { lt: "row-b" } },
+  ]);
 });
 
 function post(body: BodyInit | null, headers: HeadersInit = {}, query = "") {

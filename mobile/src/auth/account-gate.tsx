@@ -4,6 +4,7 @@ import { fetch } from "expo/fetch";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 
+import { formatAccountDate } from "../finance/format";
 import { createAccountApi } from "./account-api";
 import { createAccountSession, type AccountSession } from "./account-session";
 import { requestGoogleIdToken } from "./google-sign-in";
@@ -27,11 +28,17 @@ function getAccountGate() {
   };
 }
 
-const AccountGateContext = createContext<ReturnType<typeof getAccountGate>>(null);
+type ConfiguredGate = NonNullable<ReturnType<typeof getAccountGate>>;
+const AccountGateContext = createContext<(ConfiguredGate & { state: ReturnType<AccountSession["getSnapshot"]> }) | null>(null);
+
+function ConfiguredAccountGate({ gate, children }: { gate: ConfiguredGate; children: ReactNode }) {
+  const state = useAccountGate(gate.session);
+  return <AccountGateContext.Provider value={{ ...gate, state }}>{children}</AccountGateContext.Provider>;
+}
 
 export function AccountGateProvider({ children }: { children: ReactNode }) {
   const [gate] = useState(getAccountGate);
-  return <AccountGateContext.Provider value={gate}>{children}</AccountGateContext.Provider>;
+  return gate ? <ConfiguredAccountGate gate={gate}>{children}</ConfiguredAccountGate> : children;
 }
 
 export function useConfiguredAccountGate() {
@@ -44,7 +51,12 @@ export function useAccountGate(session: AccountSession) {
   useEffect(() => {
     void session.start();
     const subscription = AppState.addEventListener("change", (status) => {
-      if (status === "active") void session.revalidate();
+      if (status === "active") {
+        void session.revalidate().then(() => {
+          const scope = session.getFinancialScope();
+          if (scope?.ready) return scope.cache.invalidateQueries({ queryKey: ["finance"] });
+        });
+      }
     });
     return () => subscription.remove();
   }, [session]);
@@ -59,14 +71,21 @@ export function useAccountGate(session: AccountSession) {
 
   const account = state.account;
   useEffect(() => {
-    if (!account?.timeZone) return;
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: account.timeZone,
-      year: "numeric", month: "2-digit", day: "2-digit",
-    });
-    const initialDate = formatter.format();
+    if (!account?.timeZone || !account.localDate) return;
+    let formatter;
+    try {
+      formatter = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
+        timeZone: account.timeZone,
+        year: "numeric", month: "2-digit", day: "2-digit",
+      });
+    } catch {
+      // Older device time-zone data can fall back to foreground revalidation.
+      return;
+    }
     const interval = setInterval(() => {
-      if (AppState.currentState === "active" && formatter.format() !== initialDate) void session.revalidate();
+      if (AppState.currentState === "active" && formatAccountDate(formatter) !== account.localDate) {
+        void session.revalidate();
+      }
     }, 60_000);
     return () => clearInterval(interval);
   }, [account, session]);

@@ -20,6 +20,133 @@ function deferred() {
   return { promise, resolve };
 }
 
+test("native money formatting preserves cents, negative subunits, and large localized values", async () => {
+  const { formatMoney, formatAccountDate, adjacentMonth } = await import("../src/finance/format.ts");
+  assert.equal(formatMoney("-0.01", "EUR", "en-IE"), "-€0.01");
+  assert.equal(formatMoney("9999999999999.99", "USD", "en-US"), "$9,999,999,999,999.99");
+  assert.equal(formatMoney("9007199254740993.01", "USD", "en-US"), "$9,007,199,254,740,993.01");
+  assert.equal(formatMoney("-9007199254740993.09", "INR", "en-IN"), "-₹9,00,71,99,25,47,40,993.09");
+  const formatter = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
+    timeZone: "Asia/Nicosia", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  assert.equal(formatAccountDate(formatter, new Date("2026-03-31T20:59:59Z")), "2026-03-31");
+  assert.equal(formatAccountDate(formatter, new Date("2026-03-31T21:00:00Z")), "2026-04-01");
+  assert.equal(adjacentMonth("2026-01", -1), "2025-12");
+});
+
+test("financial queries share one renewal and stay hidden until the profile is verified again", async (t) => {
+  const renewalStarted = deferred();
+  const allowRenewal = deferred();
+  const { session, api, AccountApiError } = await fixture(t);
+  api.refresh.mock.mockImplementation(async () => {
+    renewalStarted.resolve();
+    await allowRenewal.promise;
+    return tokens("b");
+  });
+  api.dashboard = async (access) => {
+    if (access === tokens("a").accessToken) throw new AccountApiError("UNAUTHENTICATED", 401);
+    return { netLeft: "10.00" };
+  };
+  api.categories = async (_type, access) => {
+    if (access === tokens("a").accessToken) throw new AccountApiError("UNAUTHENTICATED", 401);
+    return { categories: [] };
+  };
+  await session.start();
+  await session.signIn();
+  const scope = session.getFinancialScope();
+  const dashboard = scope.cache.fetchQuery({ queryKey: ["finance", "dashboard"], queryFn: ({ signal }) => scope.dashboard(signal) });
+  const categories = scope.cache.fetchQuery({ queryKey: ["finance", "categories"], queryFn: ({ signal }) => scope.categories(undefined, signal) });
+  await renewalStarted.promise;
+  assert.equal(session.getFinancialScope().ready, false);
+  assert.equal(session.getFinancialScope().cache, scope.cache);
+  allowRenewal.resolve();
+  assert.deepEqual(await Promise.all([dashboard, categories]), [{ netLeft: "10.00" }, { categories: [] }]);
+  assert.equal(api.refresh.mock.callCount(), 1);
+  assert.equal(session.getFinancialScope().ready, true);
+
+  await session.signOut();
+  assert.equal(session.getFinancialScope(), null);
+  assert.equal(scope.cache.getQueryData(["finance", "dashboard"]), undefined);
+  await session.signIn();
+  assert.notEqual(session.getFinancialScope().cache, scope.cache);
+});
+
+test("a setup change hides finance and discards cached reads", async (t) => {
+  const { session, api, AccountApiError } = await fixture(t);
+  await session.start();
+  await session.signIn();
+  const scope = session.getFinancialScope();
+  scope.cache.setQueryData(["finance", "dashboard"], { netLeft: "10.00" });
+  api.dashboard = async () => { throw new AccountApiError("SETUP_REQUIRED", 403); };
+  api.me.mock.mockImplementation(async () => profile("EUR", null));
+  await assert.rejects(scope.dashboard(), { code: "SETUP_REQUIRED" });
+  assert.equal(session.getFinancialScope(), null);
+  assert.equal(scope.cache.getQueryData(["finance", "dashboard"]), undefined);
+});
+
+test("a setup change during a renewal replay hides finance and clears its cache", async (t) => {
+  const { session, api, AccountApiError } = await fixture(t);
+  await session.start();
+  await session.signIn();
+  const scope = session.getFinancialScope();
+  scope.cache.setQueryData(["finance", "dashboard"], { netLeft: "10.00" });
+  api.dashboard = async (access) => {
+    if (access === tokens("a").accessToken) throw new AccountApiError("UNAUTHENTICATED", 401);
+    api.me.mock.mockImplementation(async () => profile("EUR", null));
+    throw new AccountApiError("SETUP_REQUIRED", 403);
+  };
+  await assert.rejects(scope.dashboard(), { code: "SETUP_REQUIRED" });
+  assert.equal(session.getFinancialScope(), null);
+  assert.equal(scope.cache.getQueryData(["finance", "dashboard"]), undefined);
+});
+
+test("a late financial response cannot populate the cache after a sign-out and switch", async (t) => {
+  const began = deferred();
+  const late = deferred();
+  const { session, api } = await fixture(t);
+  api.dashboard = async () => { began.resolve(); return late.promise; };
+  await session.start();
+  await session.signIn();
+  const old = session.getFinancialScope();
+  const key = ["finance", "dashboard"];
+  const pending = assert.rejects(old.cache.fetchQuery({ queryKey: key, queryFn: ({ signal }) => old.dashboard(signal) }));
+  await began.promise;
+  await session.signOut();
+  api.me.mock.mockImplementation(async () => profile("JPY"));
+  await session.signIn();
+  const current = session.getFinancialScope();
+  late.resolve({ netLeft: "10.00" });
+  await pending;
+  assert.equal(current.account.currency, "JPY");
+  assert.notEqual(current.cache, old.cache);
+  assert.equal(current.cache.getQueryData(key), undefined);
+  assert.equal(old.cache.getQueryData(key), undefined);
+});
+
+test("a late setup rejection after renewal cannot hide the next account", async (t) => {
+  const replay = deferred();
+  const finish = deferred();
+  const { session, api, AccountApiError } = await fixture(t);
+  api.dashboard = async (access) => {
+    if (access === tokens("a").accessToken) throw new AccountApiError("UNAUTHENTICATED", 401);
+    replay.resolve();
+    await finish.promise;
+    throw new AccountApiError("SETUP_REQUIRED", 403);
+  };
+  await session.start();
+  await session.signIn();
+  const old = session.getFinancialScope();
+  const pending = assert.rejects(old.dashboard());
+  await replay.promise;
+  await session.signOut();
+  api.me.mock.mockImplementation(async () => profile("JPY"));
+  await session.signIn();
+  finish.resolve();
+  await pending;
+  assert.equal(session.getFinancialScope().ready, true);
+  assert.equal(session.getSnapshot().account.currency, "JPY");
+});
+
 async function fixture(t, saved = null, overrides = {}) {
   const { AccountApiError } = await import("../src/auth/account-api.ts");
   const { createAccountSession } = await import("../src/auth/account-session.ts");
@@ -190,6 +317,24 @@ test("native requests omit cookies and reject redirects so credentials stay on t
   assert.equal(fetchMock.mock.calls[0].arguments[1].headers.Authorization, "Bearer " + tokens("a").accessToken);
   await api.logout(tokens("a").refreshToken);
   assert.deepEqual(JSON.parse(fetchMock.mock.calls[1].arguments[1].body), { refreshToken: tokens("a").refreshToken });
+});
+
+test("native transaction continuations forward the complete filter scope through the bearer transport", async () => {
+  const { createAccountApi } = await import("../src/auth/account-api.ts");
+  const request = { month: "2026-01", type: "EXPENSE", categoryId: "a&b", subcategoryId: "c/d", cursor: "v1.body.signature" };
+  const fetchMock = async (target, options) => {
+    const url = new URL(target);
+    assert.equal(url.origin + url.pathname, "https://pilot.example.ts.net/api/v1/transactions");
+    assert.deepEqual(Object.fromEntries(url.searchParams), request);
+    assert.equal(options.headers.Authorization, "Bearer " + tokens("a").accessToken);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    return Response.json({ data: { month: request.month, currency: "EUR", items: [], nextCursor: null } });
+  };
+  const api = createAccountApi("https://pilot.example.ts.net", fetchMock);
+  assert.deepEqual(await api.transactions(request, tokens("a").accessToken, new AbortController().signal), {
+    month: request.month, currency: "EUR", items: [], nextCursor: null,
+  });
 });
 
 test("offline logout survives restart even when both secure deletion and overwrite fail", async () => {

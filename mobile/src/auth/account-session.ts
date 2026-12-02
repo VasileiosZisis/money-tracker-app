@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { AccountApiError, type AccountApi, type AccountPreferences, type Tokens } from "./account-api";
+import { AccountApiError, type AccountApi, type AccountPreferences, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
 import type { requestGoogleIdToken } from "./google-sign-in";
 
 type Store = {
@@ -27,6 +27,9 @@ type Lifecycle = {
   tokens: Tokens | null;
   renewing: Promise<void> | null;
   reading: Promise<void> | null;
+  recovering: Promise<void> | null;
+  privacyRevision: number;
+  lastComplete: AccountPreferences | null;
   retryAt: number;
   uncertain: boolean;
 };
@@ -58,7 +61,8 @@ export function createAccountSession(
     const lifecycle: Lifecycle = {
       abort: new AbortController(),
       cache: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-      refreshToken, tokens: null, renewing: null, reading: null, retryAt: 0, uncertain: false,
+      refreshToken, tokens: null, renewing: null, reading: null, recovering: null,
+      privacyRevision: 0, lastComplete: null, retryAt: 0, uncertain: false,
     };
     current = lifecycle;
     return lifecycle;
@@ -143,6 +147,7 @@ export function createAccountSession(
   }
 
   function hideAccount(lifecycle: Lifecycle) {
+    lifecycle.privacyRevision++;
     if (!lifecycle.reading) lifecycle.cache.removeQueries({ queryKey: profileKey });
     publish({ account: null, accessExpiresAt: null });
   }
@@ -162,29 +167,50 @@ export function createAccountSession(
         // Renew on cold start or known local expiry, with at most one renewal for this read.
         if (expired) await renew(lifecycle);
         assertCurrent(lifecycle);
+        const sent = { tokens: null as Tokens | null, revision: lifecycle.privacyRevision };
         const account = await lifecycle.cache.fetchQuery({
           queryKey: profileKey,
           queryFn: async () => {
-            const read = () => api.me(lifecycle.tokens!.accessToken, lifecycle.abort.signal);
+            const read = () => {
+              sent.tokens = lifecycle.tokens;
+              sent.revision = lifecycle.privacyRevision;
+              if (!sent.tokens) throw gone;
+              return api.me(sent.tokens.accessToken, lifecycle.abort.signal);
+            };
             try {
               return await read();
             } catch (error) {
               if (!(error instanceof AccountApiError) || error.status !== 401) throw error;
               assertCurrent(lifecycle);
-              publish({ account: null, accessExpiresAt: null });
-              if (expired) throw error;
-              await renew(lifecycle);
+              if (sent.tokens === lifecycle.tokens) {
+                hideAccount(lifecycle);
+                if (expired) throw error;
+                await renew(lifecycle);
+              } else if (!lifecycle.tokens) {
+                throw gone;
+              }
               assertCurrent(lifecycle);
               return read();
             }
           },
         });
         assertCurrent(lifecycle);
-        const accessExpiresAt = Date.parse(lifecycle.tokens!.accessTokenExpiresAt);
+        if (!lifecycle.tokens || sent.tokens !== lifecycle.tokens || sent.revision !== lifecycle.privacyRevision) {
+          publish({ busy: false });
+          return;
+        }
+        const accessExpiresAt = Date.parse(lifecycle.tokens.accessTokenExpiresAt);
         if (accessExpiresAt <= now()) {
           hideAccount(lifecycle);
           publish({ busy: false, notice: "connectivity" });
         } else {
+          if (account.setupStatus === "COMPLETE") {
+            lifecycle.lastComplete = account;
+          } else if (lifecycle.lastComplete) {
+            lifecycle.privacyRevision++;
+            lifecycle.lastComplete = null;
+            lifecycle.cache.removeQueries({ queryKey: ["finance"] });
+          }
           publish({ account, accessExpiresAt, busy: false });
         }
       } catch (error) {
@@ -201,6 +227,88 @@ export function createAccountSession(
       }
     })();
     return lifecycle.reading;
+  }
+
+  function recoverFinancialAccess(lifecycle: Lifecycle, sent: Tokens | null, needsSetup: boolean) {
+    assertCurrent(lifecycle);
+    if (lifecycle.recovering) return lifecycle.recovering;
+    if (!needsSetup && sent !== lifecycle.tokens && lifecycle.tokens) {
+      return lifecycle.reading ?? Promise.resolve();
+    }
+    const pending = lifecycle.reading;
+    if (!needsSetup) lifecycle.tokens = null;
+    hideAccount(lifecycle);
+    lifecycle.recovering = (async () => {
+      try {
+        await pending;
+        assertCurrent(lifecycle);
+        await revalidate();
+      } finally {
+        lifecycle.recovering = null;
+      }
+    })();
+    return lifecycle.recovering;
+  }
+
+  async function financialRead<T>(lifecycle: Lifecycle, work: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    function activeTokens() {
+      assertCurrent(lifecycle);
+      if (signal?.aborted || snapshot.account?.setupStatus !== "COMPLETE" ||
+          !lifecycle.tokens || Date.parse(lifecycle.tokens.accessTokenExpiresAt) <= now()) throw gone;
+      return lifecycle.tokens;
+    }
+
+    async function read(sent: Tokens) {
+      const revision = lifecycle.privacyRevision;
+      const value = await work(sent.accessToken);
+      if (sent !== activeTokens() || revision !== lifecycle.privacyRevision) throw gone;
+      return value;
+    }
+
+    assertCurrent(lifecycle);
+    const initialTokens = lifecycle.tokens;
+    if (!initialTokens || Date.parse(initialTokens.accessTokenExpiresAt) <= now()) {
+      await recoverFinancialAccess(lifecycle, initialTokens, false);
+    }
+    const sent = activeTokens();
+    try {
+      return await read(sent);
+    } catch (error) {
+      assertCurrent(lifecycle);
+      if (error instanceof AccountApiError && error.code === "SETUP_REQUIRED") {
+        await recoverFinancialAccess(lifecycle, sent, true);
+      }
+      if (!(error instanceof AccountApiError) || error.status !== 401) throw error;
+      await recoverFinancialAccess(lifecycle, sent, false);
+      const next = activeTokens();
+      try {
+        return await read(next);
+      } catch (retryError) {
+        if (retryError instanceof AccountApiError && retryError.code === "SETUP_REQUIRED") {
+          await recoverFinancialAccess(lifecycle, next, true);
+        }
+        if (current === lifecycle && lifecycle.tokens === next && retryError instanceof AccountApiError && retryError.status === 401) {
+          await end("session-ended", true);
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  function getFinancialScope() {
+    const lifecycle = current;
+    if (!lifecycle?.lastComplete) return null;
+    return {
+      cache: lifecycle.cache,
+      account: lifecycle.lastComplete,
+      ready: snapshot.account?.setupStatus === "COMPLETE",
+      dashboard: (signal?: AbortSignal) =>
+        financialRead(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
+      categories: (type?: TransactionType, signal?: AbortSignal) =>
+        financialRead(lifecycle, (token) => api.categories(type, token, lifecycle.abort.signal, signal), signal),
+      transactions: (filters: TransactionFilters, signal?: AbortSignal) =>
+        financialRead(lifecycle, (token) => api.transactions(filters, token, lifecycle.abort.signal, signal), signal),
+    };
   }
 
   function start() {
@@ -277,8 +385,10 @@ export function createAccountSession(
     start,
     signIn,
     revalidate,
+    getFinancialScope,
     signOut: () => end(null, true),
   };
 }
 
 export type AccountSession = ReturnType<typeof createAccountSession>;
+export type FinancialScope = NonNullable<ReturnType<AccountSession["getFinancialScope"]>>;

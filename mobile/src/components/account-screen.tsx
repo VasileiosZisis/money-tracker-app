@@ -3,7 +3,6 @@ import {
   ActivityIndicator, Linking, Pressable, StyleSheet, Text, View,
 } from "react-native";
 
-import { useAccountGate } from "@/auth/account-gate";
 import type { AccountSession } from "@/auth/account-session";
 import type { colors } from "@/theme/colors";
 
@@ -43,12 +42,12 @@ function Action({ label, onPress, palette, disabled, secondary }: {
   );
 }
 
-export function AccountScreen({ session, setupUrl, palette }: {
+export function AccountScreen({ session, setupUrl, palette, state }: {
   session: AccountSession;
   setupUrl: string;
   palette: Palette;
+  state: ReturnType<AccountSession["getSnapshot"]>;
 }) {
-  const state = useAccountGate(session);
   const [setupHelp, setSetupHelp] = useState<"opened" | "failed" | null>(null);
   const { phase, account, busy, notice } = state;
   const message = typeof notice === "object" && notice

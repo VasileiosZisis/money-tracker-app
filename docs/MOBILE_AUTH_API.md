@@ -1,7 +1,7 @@
 # Versioned mobile authentication API
 
-The mobile API implements four authentication handlers and a separate account
-read using the same bearer guard. The API is disabled by default. Only the exact server-side
+The mobile API implements four authentication handlers, an account read,
+and three financial reads using the same bearer guard. The API is disabled by default. Only the exact server-side
 value `true` for `MOBILE_AUTH_API_ENABLED` enables it. Leave it unset or set
 it to `false` in automatic Vercel previews and any environment that has yet
 to meet the enablement gates. The flag is resolved per request before
@@ -64,13 +64,37 @@ time zone, the persisted setup flag, the derived setup status and the
 account-local date and month when a valid zone is available. It accepts no
 query parameters, excludes IDs and personal identifiers from the response,
 and is available before setup. Web layouts and CSV import share the setup
-decision. Financial mobile routes will require completion independently.
+decision. Financial mobile routes independently enforce completed setup.
 The guard rejects
 combined credentials visible in the Web Request. Node's HTTP adapter can
 discard a repeated Authorization field before Next.js constructs that
 Request. Before making a protected route available to devices, verify that the approved ingress
 rejects duplicate field lines or preserves their ambiguity for the guard.
 [Node.js HTTP header normalization](https://nodejs.org/api/http.html#messageheaders)
+
+### Financial reads
+
+These GET routes use the bearer identity and require completed setup. They
+return the same private, no-store envelope as the account read.
+
+| Route | Query | Result |
+| --- | --- | --- |
+| `/api/v1/dashboard` | None | Account-local date and month, currency, and whole-month actual income, expense, and net left. |
+| `/api/v1/categories` | Optional `type` and `includeArchived=true\|false` | Owned category and subcategory references. Archived categories are omitted by default. |
+| `/api/v1/transactions` | Optional `month`, `type`, `categoryId`, `subcategoryId`, `limit`, and `cursor` | Owned history including archived labels. Pages sort by date, creation time, and ID, all descending. |
+
+Amounts are two-place Decimal strings. Dashboard totals come from recorded
+transactions across the whole local month. Transaction pages default to the
+current local month and 25 rows, with a maximum of 100. Continue with the
+returned month, the same filters and limit, and the returned cursor.
+
+The cursor is signed and bound to the account, month, filters, and limit.
+Supply a stable, independent `MOBILE_TRANSACTION_CURSOR_SECRET` of 32 random
+bytes encoded as unpadded base64url across isolated server instances. A key
+change invalidates existing cursors. Incomplete setup returns
+`403 SETUP_REQUIRED`. Invalid filter values return `422 VALIDATION_FAILED`, and
+invalid or mismatched continuations return `400 INVALID_CURSOR`. Category
+and subcategory errors do not disclose whether an ID belongs to another account.
 
 ## Ordering and database limits
 
@@ -199,6 +223,16 @@ completed setup in the native app on return. Closing and reopening the app
 restored the account without another Google prompt. PostgreSQL recorded one
 refresh rotation and a revoked session with zero active mobile sessions
 after device logout. Production enablement is a separate release decision.
+
+The financial-read pilot reused the signed Android APK and private ingress
+with a new isolated PostgreSQL 17 project and fictional transactions.
+The three GETs passed 18 authenticated and rejected-request cases covering
+whole-month Decimal totals, negative and zero values, archived history,
+setup and ownership checks, and 25-plus-5 pagination with tied timestamps.
+A separate check confirmed that a page continues after its cursor row is
+deleted. The dashboard totals matched an independent database sum over the
+same account month. The web Monthly Snapshot and mobile endpoint use the same
+server operation for those totals.
 
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,
