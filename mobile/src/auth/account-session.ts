@@ -1,11 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { AccountApiError, type AccountApi, type AccountPreferences, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
+import { AccountApiError, type AccountApi, type AccountPreferences, type ExpenseInput, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
 import type { requestGoogleIdToken } from "./google-sign-in";
+import type { PendingExpense, StoredExpenseSession } from "./session-storage";
 
 type Store = {
-  read(): Promise<string | null>;
-  write(refreshToken: string): Promise<void>;
+  read(): Promise<string | StoredExpenseSession | null>;
+  write(refreshToken: string, pendingExpense?: PendingExpense | null): Promise<void>;
   clear(): Promise<void>;
 };
 
@@ -32,7 +33,15 @@ type Lifecycle = {
   lastComplete: AccountPreferences | null;
   retryAt: number;
   uncertain: boolean;
+  pendingExpense: PendingExpense | null;
+  expenseAttempt: { payload: ExpenseInput; serialized: string } | null;
+  savingExpense: boolean;
 };
+
+type ExpenseResult =
+  | { status: "saved"; id: string }
+  | { status: "rejected"; error: AccountApiError }
+  | { status: "busy" | "uncertain" | "reconcile" | "storage" | "unavailable" };
 
 const profileKey = ["me"] as const;
 const initial: Snapshot = { phase: "starting", account: null, accessExpiresAt: null, busy: true, notice: null };
@@ -57,12 +66,13 @@ export function createAccountSession(
     for (const listener of listeners) listener();
   }
 
-  function startLifecycle(refreshToken: string | null) {
+  function startLifecycle(refreshToken: string | null, pendingExpense: PendingExpense | null = null) {
     const lifecycle: Lifecycle = {
       abort: new AbortController(),
       cache: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
       refreshToken, tokens: null, renewing: null, reading: null, recovering: null,
       privacyRevision: 0, lastComplete: null, retryAt: 0, uncertain: false,
+      pendingExpense, expenseAttempt: null, savingExpense: false,
     };
     current = lifecycle;
     return lifecycle;
@@ -105,7 +115,7 @@ export function createAccountSession(
     try {
       await queueStorage(async () => {
         assertCurrent(lifecycle);
-        await store.write(tokens.refreshToken);
+        await store.write(tokens.refreshToken, lifecycle.pendingExpense);
       });
     } catch (error) {
       if (current === lifecycle) await end("storage-unavailable", true);
@@ -250,7 +260,9 @@ export function createAccountSession(
     return lifecycle.recovering;
   }
 
-  async function financialRead<T>(lifecycle: Lifecycle, work: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  async function financialRequest<T>(
+    lifecycle: Lifecycle, work: (token: string) => Promise<T>, signal?: AbortSignal, write = false,
+  ): Promise<T> {
     function activeTokens() {
       assertCurrent(lifecycle);
       if (signal?.aborted || snapshot.account?.setupStatus !== "COMPLETE" ||
@@ -261,7 +273,8 @@ export function createAccountSession(
     async function read(sent: Tokens) {
       const revision = lifecycle.privacyRevision;
       const value = await work(sent.accessToken);
-      if (sent !== activeTokens() || revision !== lifecycle.privacyRevision) throw gone;
+      assertCurrent(lifecycle);
+      if (!write && (sent !== activeTokens() || revision !== lifecycle.privacyRevision)) throw gone;
       return value;
     }
 
@@ -295,6 +308,95 @@ export function createAccountSession(
     }
   }
 
+  function persistPendingExpense(lifecycle: Lifecycle, marker: PendingExpense | null) {
+    return queueStorage(async () => {
+      assertCurrent(lifecycle);
+      if (!lifecycle.refreshToken) throw gone;
+      await store.write(lifecycle.refreshToken, marker);
+      assertCurrent(lifecycle);
+      lifecycle.pendingExpense = marker;
+    });
+  }
+
+  async function saveExpense(lifecycle: Lifecycle, input: ExpenseInput, newKey: () => string): Promise<ExpenseResult> {
+    assertCurrent(lifecycle);
+    if (lifecycle.savingExpense) return { status: "busy" };
+    const serialized = JSON.stringify(input);
+    const previous = lifecycle.pendingExpense;
+    if (previous && lifecycle.expenseAttempt?.serialized !== serialized) return { status: "reconcile" };
+    if (snapshot.account?.setupStatus !== "COMPLETE") return { status: "unavailable" };
+
+    lifecycle.savingExpense = true;
+    publish({});
+    try {
+      let marker: PendingExpense;
+      try {
+        marker = previous ?? { key: newKey(), month: input.localDate.slice(0, 7) };
+        if (!previous) await persistPendingExpense(lifecycle, marker);
+      } catch {
+        return { status: "storage" };
+      }
+      assertCurrent(lifecycle);
+      const { payload } = lifecycle.expenseAttempt ?? { payload: { ...input } };
+      lifecycle.expenseAttempt = { serialized, payload };
+      let dispatched = false;
+      try {
+        const result = await financialRequest(lifecycle, (token) => {
+          dispatched = true;
+          return api.createExpense(payload, marker.key, token, lifecycle.abort.signal);
+        }, undefined, true);
+        assertCurrent(lifecycle);
+        lifecycle.expenseAttempt = null;
+        // A failed marker clear on a confirmed save requires reconciliation on restart, never another write.
+        await persistPendingExpense(lifecycle, null).catch(() => {});
+        assertCurrent(lifecycle);
+        void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+        return { status: "saved", id: result.id };
+      } catch (error) {
+        assertCurrent(lifecycle);
+        const definitive = error instanceof AccountApiError && [400, 401, 403, 413, 415, 422, 429].includes(error.status ?? 0);
+        if (!previous && (!dispatched || definitive)) {
+          lifecycle.expenseAttempt = null;
+          await persistPendingExpense(lifecycle, null).catch(() => {});
+          return definitive ? { status: "rejected", error } : { status: "unavailable" };
+        }
+        if (error instanceof AccountApiError && error.code === "IDEMPOTENCY_CONFLICT") {
+          lifecycle.expenseAttempt = null;
+          return { status: "reconcile" };
+        }
+        return { status: "uncertain" };
+      }
+    } finally {
+      if (current === lifecycle) {
+        lifecycle.savingExpense = false;
+        publish({});
+      }
+    }
+  }
+
+  async function reconcileExpense(lifecycle: Lifecycle, marker: PendingExpense) {
+    assertCurrent(lifecycle);
+    if (snapshot.account?.setupStatus !== "COMPLETE" || lifecycle.savingExpense ||
+        lifecycle.pendingExpense?.key !== marker.key) return false;
+    lifecycle.savingExpense = true;
+    publish({});
+    try {
+      const result = await financialRequest(lifecycle, (token) =>
+        api.reconcileExpense(marker.key, token, lifecycle.abort.signal), undefined, true);
+      await persistPendingExpense(lifecycle, null);
+      lifecycle.expenseAttempt = null;
+      void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+      return result;
+    } catch {
+      return false;
+    } finally {
+      if (current === lifecycle) {
+        lifecycle.savingExpense = false;
+        publish({});
+      }
+    }
+  }
+
   function getFinancialScope() {
     const lifecycle = current;
     if (!lifecycle?.lastComplete) return null;
@@ -302,12 +404,17 @@ export function createAccountSession(
       cache: lifecycle.cache,
       account: lifecycle.lastComplete,
       ready: snapshot.account?.setupStatus === "COMPLETE",
+      pendingExpense: lifecycle.pendingExpense,
+      savingExpense: lifecycle.savingExpense,
+      canRetryExpense: (input: ExpenseInput) => lifecycle.expenseAttempt?.serialized === JSON.stringify(input),
+      saveExpense: (input: ExpenseInput, newKey: () => string) => saveExpense(lifecycle, input, newKey),
+      reconcileExpense: (marker: PendingExpense) => reconcileExpense(lifecycle, marker),
       dashboard: (signal?: AbortSignal) =>
-        financialRead(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
-      categories: (type?: TransactionType, signal?: AbortSignal) =>
-        financialRead(lifecycle, (token) => api.categories(type, token, lifecycle.abort.signal, signal), signal),
+        financialRequest(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
+      categories: (type?: TransactionType, signal?: AbortSignal, includeArchived = true) =>
+        financialRequest(lifecycle, (token) => api.categories(type, token, lifecycle.abort.signal, signal, includeArchived), signal),
       transactions: (filters: TransactionFilters, signal?: AbortSignal) =>
-        financialRead(lifecycle, (token) => api.transactions(filters, token, lifecycle.abort.signal, signal), signal),
+        financialRequest(lifecycle, (token) => api.transactions(filters, token, lifecycle.abort.signal, signal), signal),
     };
   }
 
@@ -321,7 +428,8 @@ export function createAccountSession(
           publish({ phase: "signed-out", busy: false });
           return;
         }
-        startLifecycle(credential);
+        if (typeof credential === "string") startLifecycle(credential);
+        else startLifecycle(credential.refreshToken, credential.pendingExpense);
         publish({ phase: "session" });
         await revalidate();
       } catch {

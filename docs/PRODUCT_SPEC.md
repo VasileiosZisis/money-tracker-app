@@ -769,8 +769,12 @@ actual income, expenses, and net, and lists transactions with month and
 classification filters. History retains archived classifications. The account
 tab offers device sign-out.
 
-The next milestone adds online expense creation with a compatible category and
-durable idempotency so a recorded expense appears once in web and native reads.
+Add Expense records an online expense using the account-local default date,
+an active expense category, and optional subcategory, Source, and Note. The
+record appears in native and web history, and the dashboard refreshes its actual
+totals. If a save is interrupted, the same submission can be retried safely
+while the draft is available. The Transactions view helps resolve a previous
+save before allowing a replacement.
 
 Native registration, native onboarding, additional sign-in methods, and public
 store release are separate milestones. Forecasting, planned-item management,

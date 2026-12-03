@@ -379,6 +379,7 @@ schemas below describe the `data` value. The logout response has an empty body.
 | `GET /api/v1/dashboard` | Mobile bearer and complete setup. Current account month, with an empty query. | `200 Dashboard` |
 | `GET /api/v1/transactions` | Mobile bearer and complete setup. Optional `month`, `type`, `categoryId`, `subcategoryId`, `limit`, `cursor`. | `200 TransactionPage` |
 | `POST /api/v1/transactions` | Mobile bearer and complete setup. Require a UUIDv4 `Idempotency-Key` header and a `CreateTransaction` JSON body. | `201 {id}` for both the first successful operation and a matching retry |
+| `POST /api/v1/transactions/reconcile` | Mobile bearer and complete setup. Require the previous `Idempotency-Key` and an empty JSON object. | `200 {status: "recorded", id}` or `200 {status: "closed"}` |
 | `GET /api/v1/categories` | Mobile bearer and complete setup. Optional `type` and `includeArchived=true\|false` (default false). | `200 {items: Array<CategoryRef & {subcategories: SubcategoryRef[]}>}` |
 
 **Setup and ownership.** Resolve `Authorization: Bearer <accessToken>` into a
@@ -439,11 +440,11 @@ planned occurrence state untouched. [Monthly Snapshot loader](../actions/dashboa
 same database transaction as classification validation and the transaction
 insert. Store a digest of the canonical validated request and the original
 transaction ID. Normalize Decimal strings, optional nulls, and trimmed fields
-consistently. After an already committed receipt, return the stored result
-before rechecking mutable category state. For a concurrent uniqueness conflict,
-read the committed receipt after rolling back the losing transaction and
-compare the digest. Return `409` for a different payload with the same key.
-Validation failures roll back the receipt. Distinct keys can record identical
+consistently. A transaction-scoped advisory lock reserves the scope under
+Read Committed. Concurrent requests wait for the owner and check the receipt
+after acquiring the lock. Return a committed matching receipt before checking
+mutable categories, and return `409` for a different payload using the same key.
+Validation failures leave no receipt. Distinct keys can record identical
 legitimate transactions. Start with account-lifetime retention for these
 minimal receipts, without a cascading relation from the transaction, so retries
 after edit or deletion cannot insert a second row.
@@ -456,8 +457,10 @@ list before starting a new submission. Persist no offline write queue. If the
 app was interrupted after dispatch, keep a pending marker with the affected
 month and request key in the same SecureStore session slot, without amounts or
 notes. Carry it through token rotation and clear it on an account switch.
-On restart, ask the user to refresh and check that month's list before
-creating a replacement. Never automatically dispatch a pending write.
+On restart, ask the user to refresh and check that month's list. Explicit
+reconciliation then resolves the receipt or closes the key under the same
+lock, fencing a late original request. The replacement remains a separate
+user action. Never automatically dispatch a pending write.
 
 **Response and error policy.**
 
@@ -692,6 +695,9 @@ preferences. Finish these integration prerequisites before exercising the app:
 
 ### 6. Add Shared Transaction Creation And Durable Idempotency
 
+- **Implementation** — The setup-gated route accepts both transaction types
+  using shared validation and the mobile PostgreSQL executor. Receipt storage
+  is additive and uses the existing user and transaction ID conventions.
 - **Objective and dependency** — Create one ordinary transaction through the
   native write route. Depends on a working mobile guard, chosen receipt
   design, and shared transaction data contracts.
@@ -734,6 +740,11 @@ preferences. Finish these integration prerequisites before exercising the app:
 
 ### 8. Build The Expense Form And Complete The Device Pilot
 
+- **Implementation** — The Add Expense tab records online expenses and
+  refreshes the financial views after success. The SecureStore session carries
+  only the UUID and month when a save is pending. The
+  [signed Android expense pilot](MOBILE_AUTH_API.md#android-expense-acceptance)
+  confirmed the saved expense, web parity, restored session, and sign-out.
 - **Objective and dependency** — Finish the end-to-end milestone after the
   write route and read screens are available.
 - **Files and required behavior** — Add native expense entry, validation

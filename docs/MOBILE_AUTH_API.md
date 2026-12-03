@@ -1,7 +1,8 @@
 # Versioned mobile authentication API
 
 The mobile API implements four authentication handlers, an account read,
-and three financial reads using the same bearer guard. The API is disabled by default. Only the exact server-side
+three financial reads, and transaction creation and reconciliation using the
+same bearer guard. The API is disabled by default. Only the exact server-side
 value `true` for `MOBILE_AUTH_API_ENABLED` enables it. Leave it unset or set
 it to `false` in automatic Vercel previews and any environment that has yet
 to meet the enablement gates. The flag is resolved per request before
@@ -95,6 +96,35 @@ change invalidates existing cursors. Incomplete setup returns
 `403 SETUP_REQUIRED`. Invalid filter values return `422 VALIDATION_FAILED`, and
 invalid or mismatched continuations return `400 INVALID_CURSOR`. Category
 and subcategory errors do not disclose whether an ID belongs to another account.
+
+### Transaction creation and reconciliation
+
+`POST /api/v1/transactions` accepts a JSON transaction and a single UUIDv4
+`Idempotency-Key`. Both expense and income use the web date, classification,
+and optional text rules. Send amounts as plain decimal strings with one or
+two fractional digits when needed and a maximum of `999999999999.99`.
+The API trims optional Source and Note. It accepts null or omitted optional
+fields. Creation and matching replays return `201 {data: {id}}`.
+
+The additive `MobileWriteReceipt` migration keys receipts by authenticated
+user, operation, and UUID. The mobile PostgreSQL executor reserves the scope
+with a transaction-scoped lock, rechecks bearer and setup, then checks the
+receipt before checking mutable classifications. The transaction and its
+receipt commit together. The receipt contains a SHA-256 digest of normalized
+values and the result ID, with account-lifetime retention independent of the
+transaction row. A different payload under the same key returns
+`409 IDEMPOTENCY_CONFLICT`. A successful write acknowledges its commit even
+if web revalidation later fails.
+
+After an interrupted save, the app offers a same-key retry while it still
+holds the original draft in memory. Otherwise, the user reviews the affected
+month in Transactions and confirms the previous save. That confirmation calls
+`POST /api/v1/transactions/reconcile` with an empty JSON object and the original
+key. A committed receipt returns `200 {data: {status: "recorded", id}}`.
+If there is no committed receipt, the same lock closes the key and returns
+`200 {data: {status: "closed"}}`. Closing the key prevents a delayed request
+from creating the previous expense. It does not create a transaction.
+Both write handlers use the authenticated account rate limit.
 
 ## Ordering and database limits
 
@@ -241,6 +271,30 @@ an archived purchase through its category filter, and returning to Google
 sign-in after sign-out. The isolated database recorded the device session as
 revoked with zero active device sessions. The pilot project, private routes,
 local processes, and temporary credentials were removed after verification.
+
+### Android expense acceptance
+
+The new receipt migration was applied to an isolated PostgreSQL 17 project.
+The actual Neon transaction pooler passed concurrent same-key writes, scoped
+key reuse across accounts, maximum-scale money, independent identical purchases,
+response loss, replay after deletion, and atomic rollback when receipt
+persistence failed. Reconciliation confirmed committed results and closed
+unwritten keys against late arrivals.
+
+The existing signed Android APK saved a fictional EUR 12.34 expense with
+Groceries and Produce. Actual expenses moved from EUR 400.12 to EUR 412.46
+and net from EUR 834.44 to EUR 822.10. The phone showed the expense once.
+The fresh authenticated web Transactions response returned the same ID, and
+the web dashboard matched the exact totals. The database held one expense
+with one successful receipt. The device restored its session and signed out;
+the isolated database confirmed rotation and revocation.
+
+The isolated project, private routes, processes, and credentials were removed.
+Production enablement requires a separately approved release, verified
+production ingress and session maintenance, production-targeted credentials
+and migrations, and a signed build configured for that approved API origin.
+
+### General pilot checklist
 
 - Verify all route methods at the approved ingress, including automatic
   Next.js responses, generic failures, the bodyless logout response,

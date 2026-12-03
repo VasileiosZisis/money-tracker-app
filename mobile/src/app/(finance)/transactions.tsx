@@ -48,7 +48,12 @@ export default function TransactionsScreen() {
   const [selectedMonth, setSelectedMonth] = useState<string>();
   const [filters, setFilters] = useState<Filters>({});
   const [selector, setSelector] = useState<Selector | null>(null);
+  const [checkedExpense, setCheckedExpense] = useState<string>();
+  const [reviewError, setReviewError] = useState("");
+  const [reviewResult, setReviewResult] = useState("");
   const month = selectedMonth ?? account.currentMonth;
+  const pendingExpense = scope.pendingExpense;
+  const reviewingMonth = pendingExpense?.month === month && !filters.type && !filters.categoryId && !filters.subcategoryId;
   const categories = useQuery({
     queryKey: ["finance", "categories", filters.type],
     queryFn: ({ signal }) => scope.categories(filters.type, signal),
@@ -96,6 +101,37 @@ export default function TransactionsScreen() {
     void categories.refetch();
   }
 
+  async function reviewPending() {
+    if (!pendingExpense) return;
+    setReviewError("");
+    setCheckedExpense(undefined);
+    if (!reviewingMonth) {
+      setSelectedMonth(pendingExpense.month);
+      setFilters({});
+      return;
+    }
+    const result = await history.refetch();
+    if (result.isSuccess && result.data.pages[0]?.month === pendingExpense.month) setCheckedExpense(pendingExpense.key);
+    else setReviewError("Couldn’t refresh this month. Check your connection and try again.");
+  }
+
+  async function confirmReview() {
+    if (!pendingExpense || !reviewingMonth || checkedExpense !== pendingExpense.key) return;
+    try {
+      const result = await scope.reconcileExpense(pendingExpense);
+      if (result) {
+        setCheckedExpense(undefined);
+        setReviewError("");
+        setReviewResult(result.status === "recorded" ? "The previous expense was recorded. No replacement was sent."
+          : "The previous expense wasn’t recorded. You can now submit a new expense.");
+      } else {
+        setReviewError("Couldn’t clear the interrupted save. Try again.");
+      }
+    } catch {
+      // The session ended and this screen is leaving the stack.
+    }
+  }
+
   const hasData = history.data !== undefined;
   const cursorRejected = history.error instanceof AccountApiError && history.error.code === "INVALID_CURSOR";
   const filterRejected = history.error instanceof AccountApiError && history.error.code === "VALIDATION_FAILED";
@@ -114,6 +150,15 @@ export default function TransactionsScreen() {
         ListHeaderComponent={(
           <View style={styles.controls}>
             <Text accessibilityRole="header" style={[styles.title, { color: palette.foreground, fontFamily: fontsLoaded ? "Inter_600SemiBold" : undefined }]}>Transactions</Text>
+            {!!reviewResult && <Text accessibilityLiveRegion="polite" style={{ color: palette.foreground }}>{reviewResult}</Text>}
+            {pendingExpense && <View style={[styles.review, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <Text style={{ color: palette.foreground }}>Check whether the interrupted expense saved in {formatPeriod(pendingExpense.month)}.</Text>
+              <FinanceButton label={reviewingMonth ? "Refresh month for review" : "Open month for review"}
+                onPress={() => void reviewPending()} disabled={scope.savingExpense || history.isFetching} />
+              {reviewingMonth && checkedExpense === pendingExpense.key && <FinanceButton label="Confirm previous save"
+                onPress={() => void confirmReview()} disabled={scope.savingExpense} />}
+              {!!reviewError && <Text accessibilityLiveRegion="polite" style={{ color: palette.destructive }}>{reviewError}</Text>}
+            </View>}
             <View style={styles.month}>
               <FinanceButton label="‹" accessibilityLabel="Previous month" onPress={() => setSelectedMonth(prev)} disabled={prev === month} />
               <Text accessibilityLiveRegion="polite" style={[styles.period, { color: palette.foreground }]}>{formatPeriod(month)}</Text>
@@ -150,6 +195,7 @@ export default function TransactionsScreen() {
 const styles = StyleSheet.create({
   content: { padding: 20 },
   controls: { gap: 14, marginBottom: 16 },
+  review: { gap: 8, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12 },
   title: { fontSize: 30, fontWeight: "600" },
   month: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   period: { fontSize: 18, fontWeight: "600", flexShrink: 1, textAlign: "center" },

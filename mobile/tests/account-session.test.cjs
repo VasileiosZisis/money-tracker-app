@@ -13,6 +13,11 @@ const tokens = (label) => ({
   refreshToken: "mr1." + label.repeat(42) + "A",
   refreshTokenExpiresAt: time(86_400_000),
 });
+const expenseKey = "a61b84f6-22c8-4efa-b8f0-04e19d8055a0";
+const expense = {
+  type: "EXPENSE", amount: "12.50", localDate: "2026-01-01", categoryId: "owned",
+  subcategoryId: null, source: "Bakery", note: null,
+};
 
 function deferred() {
   let resolve;
@@ -153,7 +158,7 @@ async function fixture(t, saved = null, overrides = {}) {
   let clock = now;
   const storage = {
     read: t.mock.fn(async () => saved),
-    write: t.mock.fn(async (value) => { saved = value; }),
+    write: t.mock.fn(async (value, pendingExpense) => { saved = pendingExpense ? { refreshToken: value, pendingExpense } : value; }),
     clear: t.mock.fn(async () => { saved = null; }),
   };
   const api = {
@@ -172,6 +177,123 @@ async function fixture(t, saved = null, overrides = {}) {
     saved: () => saved, advance: (delta) => { clock += delta; },
   };
 }
+
+test("the expense form keeps exact amount strings and validates account-local calendar dates", async () => {
+  const { emptyExpense, prepareExpense } = await import("../src/finance/expense-draft.ts");
+  assert.deepEqual(prepareExpense({ ...emptyExpense, amount: "999999999999,99", categoryId: "owned" }, "2026-01-01"), {
+    input: { ...expense, amount: "999999999999.99", source: null }, errors: {},
+  });
+  const invalid = prepareExpense({ ...emptyExpense, amount: "0.001", localDate: "2026-02-29" }, "2026-01-01");
+  assert.deepEqual(Object.keys(invalid.errors).sort(), ["amount", "categoryId", "localDate"]);
+});
+
+test("a double tap sends one expense after the marker is saved; a failed refresh cannot undo success", async (t) => {
+  const entered = deferred();
+  const allow = deferred();
+  const f = await fixture(t);
+  f.api.createExpense = t.mock.fn(async () => {
+    entered.resolve();
+    assert.deepEqual(f.saved().pendingExpense, { key: expenseKey, month: "2026-01" });
+    await allow.promise;
+    return { id: "created-id" };
+  });
+  await f.session.start();
+  await f.session.signIn();
+  const scope = f.session.getFinancialScope();
+  scope.cache.invalidateQueries = t.mock.fn(async () => { throw Error("offline"); });
+  const first = scope.saveExpense(expense, () => expenseKey);
+  await entered.promise;
+  assert.deepEqual(await scope.saveExpense(expense, () => { throw Error("must not generate a second key"); }), { status: "busy" });
+  allow.resolve();
+  assert.deepEqual(await first, { status: "saved", id: "created-id" });
+  assert.equal(f.api.createExpense.mock.callCount(), 1);
+  assert.equal(scope.cache.invalidateQueries.mock.callCount(), 1);
+  assert.equal(f.session.getFinancialScope().pendingExpense, null);
+});
+
+test("a lost expense response keeps its original payload; coordinated bearer renewal preserves both marker and key", async (t) => {
+  const f = await fixture(t);
+  f.api.createExpense = t.mock.fn(async () => { throw new f.AccountApiError("NETWORK"); });
+  await f.session.start();
+  await f.session.signIn();
+  const scope = f.session.getFinancialScope();
+  assert.deepEqual(await scope.saveExpense(expense, () => expenseKey), { status: "uncertain" });
+  assert.deepEqual(await scope.saveExpense({ ...expense, amount: "12.51" }, () => "never"), { status: "reconcile" });
+  assert.equal(f.api.createExpense.mock.callCount(), 1);
+  f.api.createExpense.mock.mockImplementation(async (payload, key, access) => {
+    assert.equal(key, expenseKey);
+    assert.deepEqual(payload, expense);
+    assert.deepEqual(f.saved().pendingExpense, { key: expenseKey, month: "2026-01" });
+    if (access === tokens("a").accessToken) throw new f.AccountApiError("UNAUTHENTICATED", 401);
+    return { id: "first-commit" };
+  });
+  assert.deepEqual(await scope.saveExpense(expense, () => { throw Error("must reuse the same key"); }), { status: "saved", id: "first-commit" });
+  assert.equal(f.api.refresh.mock.callCount(), 1);
+  assert.equal(f.api.createExpense.mock.callCount(), 3);
+  assert.equal(f.saved(), tokens("b").refreshToken);
+});
+
+test("a field rejection returns safe errors and lets the same draft be corrected", async (t) => {
+  const f = await fixture(t);
+  f.api.createExpense = t.mock.fn(async () => { throw new f.AccountApiError("VALIDATION_FAILED", 422, undefined, { categoryId: "Choose an expense category." }); });
+  await f.session.start();
+  await f.session.signIn();
+  const scope = f.session.getFinancialScope();
+  const result = await scope.saveExpense(expense, () => expenseKey);
+  assert.equal(result.status, "rejected");
+  assert.equal(result.error.fieldErrors.categoryId, "Choose an expense category.");
+  assert.equal(f.session.getFinancialScope().pendingExpense, null);
+  assert.deepEqual(f.api.createExpense.mock.calls[0].arguments[0], expense);
+});
+
+test("the SecureStore envelope contains only the credential and minimal interrupted-save marker", async (t) => {
+  const { createSessionStorage } = await import("../src/auth/session-storage.ts");
+  let marker = "signed-in";
+  let credential = tokens("a").refreshToken;
+  const store = createSessionStorage({
+    readSessionMarker: async () => marker,
+    writeSessionMarker: async (active) => { marker = active ? "signed-in" : "signed-out"; },
+    readCredential: async () => credential,
+    writeCredential: async (value) => { credential = value; },
+    deleteCredential: async () => { credential = null; },
+  });
+  await store.write(credential, { key: expenseKey, month: "2026-01", amount: "12.50", note: "should not persist" });
+  assert.deepEqual(JSON.parse(credential), {
+    refreshToken: tokens("a").refreshToken, pendingExpense: { key: expenseKey, month: "2026-01" },
+  });
+  const f = await fixture(t, null, { storage: store });
+  f.api.createExpense = t.mock.fn(async () => ({ id: "new-id" }));
+  f.api.reconcileExpense = t.mock.fn(async () => ({ status: "closed" }));
+  await f.session.start();
+  const scope = f.session.getFinancialScope();
+  assert.equal(scope.pendingExpense.month, "2026-01");
+  assert.equal(f.api.createExpense.mock.callCount(), 0);
+  assert.deepEqual(JSON.parse(credential).pendingExpense, scope.pendingExpense);
+  assert.deepEqual(await scope.saveExpense(expense, () => "never"), { status: "reconcile" });
+  assert.deepEqual(await scope.reconcileExpense(scope.pendingExpense), { status: "closed" });
+  assert.equal(f.api.reconcileExpense.mock.calls[0].arguments[0], expenseKey);
+  await f.session.signOut();
+  assert.equal(credential, null);
+});
+
+test("late expense success after logout cannot refresh or update a different account", async (t) => {
+  const entered = deferred();
+  const completed = deferred();
+  const f = await fixture(t);
+  f.api.createExpense = async () => { entered.resolve(); return completed.promise; };
+  await f.session.start();
+  await f.session.signIn();
+  const old = f.session.getFinancialScope();
+  const saving = assert.rejects(old.saveExpense(expense, () => expenseKey));
+  await entered.promise;
+  await f.session.signOut();
+  f.api.me.mock.mockImplementation(async () => profile("JPY"));
+  await f.session.signIn();
+  completed.resolve({ id: "first-account-only" });
+  await saving;
+  assert.equal(f.session.getFinancialScope().pendingExpense, null);
+  assert.equal(f.session.getFinancialScope().account.currency, "JPY");
+});
 
 test("cold start shares one refresh, writes before exposing the session, and reads /me again after browser setup",
   async (t) => {

@@ -92,7 +92,7 @@ rejects an expired, malformed, missing or consumed challenge and never
 rolls its five attempts into a new window. If consumption races the
 preliminary read, the authentication transaction remains authoritative.
 The session key follows the stable session through credential rotations.
-The account policy is a foundation for later writes.
+The account policy protects transaction creation and interrupted-save reconciliation.
 
 ## Admission, capacity and cleanup
 

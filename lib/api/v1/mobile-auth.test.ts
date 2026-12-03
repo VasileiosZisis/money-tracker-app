@@ -17,6 +17,7 @@ const accountLookup = mock.fn(async ({ where }: { where: { id: string } }) =>
 const financialGroup = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
 const financialCategories = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
 const financialTransactions = mock.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+export const revalidatePath = mock.fn<(path: string) => void>(() => {});
 export const db = {
   user: { findUnique: accountLookup },
   transaction: { groupBy: financialGroup, findMany: financialTransactions },
@@ -27,6 +28,7 @@ const overrides = new Map([
   ["server-only", "data:text/javascript,export%20%7B%7D"],
   ["@/lib/auth/mobile/mobile-pool", new URL("../../auth/mobile/lifecycle-test-db.ts", import.meta.url).href],
   ["@/lib/db", import.meta.url],
+  ["next/cache", import.meta.url],
   ["next-auth/providers/google", `data:text/javascript,${encodeURIComponent(
     `export { googleProvider as default } from ${JSON.stringify(import.meta.url)};`,
   )}`],
@@ -79,6 +81,7 @@ beforeEach(() => {
   financialGroup.mock.resetCalls();
   financialCategories.mock.resetCalls();
   financialTransactions.mock.resetCalls();
+  revalidatePath.mock.resetCalls();
   process.env.MOBILE_TRANSACTION_CURSOR_SECRET = Buffer.alloc(32, 54).toString("base64url");
   delete process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
   resetLifecycleTestDatabase();
@@ -91,6 +94,161 @@ beforeEach(() => {
   process.env.MOBILE_RATE_LIMIT_KEY_SECRET = Buffer.alloc(32, 73).toString("base64url");
   process.env.MOBILE_GOOGLE_AUDIENCE = audience;
   process.env.MOBILE_GOOGLE_ALLOWED_PRESENTERS = presenter;
+});
+
+const expenseCategory = "cexpense000000000000000001";
+const expenseSubcategory = "cexpense000000000000000002";
+const incomeCategory = "cincome000000000000000001";
+const foreignCategory = "cforeign00000000000000001";
+const expenseKey = "a61b84f6-22c8-4efa-b8f0-04e19d8055a0";
+const anotherExpenseKey = "5dbad082-ae87-4a05-9785-c5df4b542689";
+const expenseBody = { type: "EXPENSE", amount: "12.5", localDate: "2026-11-26", categoryId: expenseCategory };
+
+function expenseFixture() {
+  const { accessToken } = sessionFixture();
+  fake.state.writePreferences.set(userId, { hasCompletedSetup: true, timeZone: "Pacific/Auckland" });
+  fake.state.writeCategories.set(expenseCategory, { userId, type: "EXPENSE" });
+  fake.state.writeCategories.set(incomeCategory, { userId, type: "INCOME" });
+  fake.state.writeCategories.set(foreignCategory, { userId: "another-user", type: "EXPENSE" });
+  fake.state.writeSubcategories.set(expenseSubcategory, expenseCategory);
+  return accessToken;
+}
+
+function expenseRequest(access: string | null, body: unknown = expenseBody, key = expenseKey) {
+  const headers = new Headers({ "content-type": "application/json", "idempotency-key": key });
+  if (access) headers.set("authorization", "Bearer " + access);
+  else headers.set("cookie", "next-auth.session-token=fixture-cookie");
+  return new Request("https://app.example.invalid/api/v1/transactions", { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+test("transaction POST uses bearer, setup, strict headers and field validation", async () => {
+  const { POST, HEAD, OPTIONS } = await import("@/app/api/v1/transactions/route");
+  const access = expenseFixture();
+  assert.equal(HEAD().headers.get("allow"), "GET, POST");
+  assert.equal(OPTIONS().status, 405);
+  await expectFailure(await POST(expenseRequest(null)), 401, "UNAUTHENTICATED");
+  await expectFailure(await POST(expenseRequest("invalid")), 401, "UNAUTHENTICATED");
+  process.env.MOBILE_AUTH_API_ENABLED = "false";
+  await expectFailure(await POST(expenseRequest(access)), 503, "TEMPORARILY_UNAVAILABLE");
+  process.env.MOBILE_AUTH_API_ENABLED = "true";
+  for (const key of ["", "invalid", expenseKey + ", " + expenseKey]) {
+    await expectFailure(await POST(expenseRequest(access, expenseBody, key)), 400, "INVALID_REQUEST");
+  }
+  await expectFailure(await POST(expenseRequest(access, { ...expenseBody, userId: "different" })), 400, "INVALID_REQUEST");
+  for (const amount of [0.1, "0.00", "-1", "1.001", "1000000000000.00", "1e2"]) {
+    const response = await POST(expenseRequest(access, { ...expenseBody, amount }));
+    assert.equal(response.status, 422);
+    assert.ok((await response.json()).error.fieldErrors.amount);
+  }
+  for (const invalid of [
+    { localDate: "2026-02-29", field: "localDate" },
+    { source: { value: "invalid" }, field: "source" },
+  ]) {
+    const { field, ...body } = invalid;
+    const response = await POST(expenseRequest(access, { ...expenseBody, ...body }));
+    assert.equal(response.status, 422);
+    assert.ok((await response.json()).error.fieldErrors[field]);
+  }
+  fake.state.writePreferences.set(userId, { hasCompletedSetup: true, timeZone: null });
+  await expectFailure(await POST(expenseRequest(access)), 403, "SETUP_REQUIRED");
+  assert.equal(fake.state.writtenTransactions.size, 0);
+  assert.equal(fake.state.writeReceipts.size, 0);
+});
+
+test("transaction POST writes exact expense and income values and returns the original result across retries and deletion", async () => {
+  const { POST } = await import("@/app/api/v1/transactions/route");
+  const access = expenseFixture();
+  const body = { ...expenseBody, subcategoryId: expenseSubcategory, source: "  Bakery  ", note: " " };
+  const response = await POST(expenseRequest(access, body));
+  assert.equal(response.status, 201);
+  commonHeaders(response);
+  const { data: { id } } = await response.json();
+  const { z } = await import("zod");
+  assert.equal(z.string().cuid().safeParse(id).success, true);
+  assert.deepEqual(fake.state.writtenTransactions.get(id)?.slice(1), [
+    userId, "EXPENSE", "12.50", expenseBody.localDate, expenseCategory, expenseSubcategory, "Bakery", null,
+  ]);
+  assert.equal(fake.state.writeReceipts.size, 1);
+  assert.deepEqual(revalidatePath.mock.calls.map((call) => call.arguments[0]), ["/transactions", "/dashboard", "/insights", "/settings"]);
+  const normalized = { ...body, amount: "12.50", source: "Bakery", note: null };
+  const matching = await POST(expenseRequest(access, normalized, expenseKey.toUpperCase()));
+  assert.equal(matching.status, 201);
+  assert.deepEqual((await matching.json()).data, { id });
+  assert.equal(fake.state.writtenTransactions.size, 1);
+  await expectFailure(await POST(expenseRequest(access, { ...body, amount: "12.51" })), 409, "IDEMPOTENCY_CONFLICT");
+  const independent = await POST(expenseRequest(access, normalized, anotherExpenseKey));
+  assert.equal(independent.status, 201);
+  assert.notEqual((await independent.json()).data.id, id);
+  fake.state.writtenTransactions.delete(id);
+  fake.state.writeCategories.delete(expenseCategory);
+  fake.state.writeSubcategories.clear();
+  const afterDeletion = await POST(expenseRequest(access, normalized));
+  assert.equal(afterDeletion.status, 201);
+  assert.deepEqual((await afterDeletion.json()).data, { id });
+  assert.equal(fake.state.writtenTransactions.has(id), false);
+  const income = await POST(expenseRequest(access, { ...expenseBody, type: "INCOME", categoryId: incomeCategory, amount: "999999999999.99" },
+    "96d61c9f-b9b4-4f4d-b268-9c73e85cb97b"));
+  assert.equal(income.status, 201);
+  assert.deepEqual(fake.state.writtenTransactions.get((await income.json()).data.id)?.slice(2, 4), ["INCOME", "999999999999.99"]);
+});
+
+test("foreign and incompatible classifications cannot leave receipts or transactions", async () => {
+  const { POST } = await import("@/app/api/v1/transactions/route");
+  const access = expenseFixture();
+  fake.state.writeSubcategories.set("cforeignsub00000000000001", foreignCategory);
+  const safeMessages = [];
+  for (const categoryId of [foreignCategory, "cmissing00000000000000001", incomeCategory]) {
+    const response = await POST(expenseRequest(access, { ...expenseBody, categoryId }));
+    assert.equal(response.status, 422);
+    safeMessages.push((await response.json()).error.fieldErrors.categoryId);
+  }
+  assert.deepEqual(safeMessages[0], safeMessages[1]);
+  const tag = await POST(expenseRequest(access, { ...expenseBody, subcategoryId: "cforeignsub00000000000001" }));
+  assert.equal(tag.status, 422);
+  assert.ok((await tag.json()).error.fieldErrors.subcategoryId);
+  assert.equal(fake.state.writeReceipts.size, 0);
+  assert.equal(fake.state.writtenTransactions.size, 0);
+});
+
+test("receipt failure rolls back the expense; loss of commit acknowledgement can be retried safely", async () => {
+  const { POST } = await import("@/app/api/v1/transactions/route");
+  const access = expenseFixture();
+  fake.failAt = "finance.receipt.insert";
+  await expectFailure(await POST(expenseRequest(access)), 503, "TEMPORARILY_UNAVAILABLE");
+  assert.equal(fake.state.writtenTransactions.size, 0);
+  assert.equal(fake.state.writeReceipts.size, 0);
+  fake.failAt = "";
+  let lostAcknowledgement = false;
+  fake.onStep = (step, state) => {
+    if (step === "tx.afterCommit" && state.writeReceipts.size && !lostAcknowledgement) {
+      lostAcknowledgement = true;
+      throw new Error("Committed response withheld");
+    }
+  };
+  await expectFailure(await POST(expenseRequest(access)), 503, "TEMPORARILY_UNAVAILABLE");
+  assert.equal(lostAcknowledgement, true);
+  assert.equal(fake.state.writtenTransactions.size, 1);
+  revalidatePath.mock.mockImplementationOnce(() => { throw new Error("Cache refresh failed"); });
+  const retry = await POST(expenseRequest(access));
+  assert.equal(retry.status, 201);
+  assert.equal(fake.state.writtenTransactions.has((await retry.json()).data.id), true);
+  assert.equal(fake.state.writeReceipts.size, 1);
+});
+
+test("reconciliation reports a committed expense and closes an unwritten key against delayed submission", async () => {
+  const { POST: create } = await import("@/app/api/v1/transactions/route");
+  const { POST: reconcile } = await import("@/app/api/v1/transactions/reconcile/route");
+  const access = expenseFixture();
+  const held = await create(expenseRequest(access));
+  assert.equal(held.status, 201);
+  const { data: { id } } = await held.json();
+  const recorded = await reconcile(expenseRequest(access, {}));
+  assert.deepEqual((await recorded.json()).data, { status: "recorded", id });
+  const closed = await reconcile(expenseRequest(access, {}, anotherExpenseKey));
+  assert.deepEqual((await closed.json()).data, { status: "closed" });
+  await expectFailure(await create(expenseRequest(access, expenseBody, anotherExpenseKey)), 409, "IDEMPOTENCY_CONFLICT");
+  assert.equal(fake.state.writtenTransactions.size, 1);
+  assert.equal(fake.state.writeReceipts.size, 2);
 });
 
 function financialRequest(route: string, token: string | null, query = "") {

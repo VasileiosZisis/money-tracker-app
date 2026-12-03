@@ -12,7 +12,8 @@ const errors = {
   METHOD_NOT_ALLOWED: { status: 405, message: "The request method is unsupported." },
   REQUEST_TOO_LARGE: { status: 413, message: "The request body is too large." },
   UNSUPPORTED_MEDIA_TYPE: { status: 415, message: "The request representation is unsupported." },
-  VALIDATION_FAILED: { status: 422, message: "Check the selected filters." },
+  VALIDATION_FAILED: { status: 422, message: "Check the highlighted fields." },
+  IDEMPOTENCY_CONFLICT: { status: 409, message: "This submission key was already used for a different transaction." },
   RATE_LIMITED: { status: 429, message: "Too many requests." },
   INTERNAL_ERROR: { status: 500, message: "The request could not be completed." },
   TEMPORARILY_UNAVAILABLE: { status: 503, message: "The service is temporarily unavailable." },
@@ -39,7 +40,7 @@ export function apiNoContent(requestId: string): Response {
 export function apiError(requestId: string, code: ApiErrorCode, options?: {
   retryAfterSeconds?: number;
   bearerChallenge?: boolean;
-  allow?: "GET" | "POST";
+  allow?: "GET" | "POST" | "GET, POST";
   fieldErrors?: Record<string, string[]>;
 }): Response {
   const { status, message } = errors[code];

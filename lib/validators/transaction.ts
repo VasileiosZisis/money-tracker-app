@@ -64,3 +64,13 @@ export const transactionInputSchema = z.object({
 });
 
 export type TransactionInput = z.infer<typeof transactionInputSchema>;
+
+export const mobileTransactionInputSchema = transactionInputSchema.extend({
+  amount: z.string().pipe(amountSchema).refine(
+    (value) => value.lte("999999999999.99"),
+    "Amount must be at most 999999999999.99.",
+  ),
+  source: z.string().nullable().optional().pipe(transactionSourceSchema),
+  note: z.string().nullable().optional().pipe(transactionNoteSchema),
+  subcategoryId: z.string().nullable().optional().pipe(optionalSubcategoryIdSchema),
+}).strict();

@@ -2,12 +2,13 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { useFinance } from "./finance-context";
 
-export function FinanceButton({ label, onPress, disabled = false, selected, accessibilityLabel }: {
+export function FinanceButton({ label, onPress, disabled = false, selected, accessibilityLabel, primary = false }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   selected?: boolean;
   accessibilityLabel?: string;
+  primary?: boolean;
 }) {
   const { palette, fontsLoaded } = useFinance();
   return (
@@ -18,12 +19,12 @@ export function FinanceButton({ label, onPress, disabled = false, selected, acce
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.button, {
-        borderColor: selected ? palette.primary : palette.border,
-        backgroundColor: selected ? palette.accent : palette.card,
+        borderColor: primary || selected ? palette.primary : palette.border,
+        backgroundColor: primary ? palette.primary : selected ? palette.accent : palette.card,
         opacity: disabled || pressed ? 0.6 : 1,
       }]}
     >
-      <Text style={{ color: palette.primary, fontFamily: fontsLoaded ? "Inter_600SemiBold" : undefined }}>{label}</Text>
+      <Text style={{ color: primary ? palette.primaryForeground : palette.primary, fontFamily: fontsLoaded ? "Inter_600SemiBold" : undefined }}>{label}</Text>
     </Pressable>
   );
 }

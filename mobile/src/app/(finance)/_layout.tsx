@@ -33,6 +33,10 @@ export default function FinancialLayout() {
             <NativeTabs.Trigger.Icon sf="list.bullet" drawable="ic_menu_agenda" />
             <NativeTabs.Trigger.Label>Transactions</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="add-expense">
+            <NativeTabs.Trigger.Icon sf="plus.circle" drawable="ic_input_add" />
+            <NativeTabs.Trigger.Label>Add Expense</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
           <NativeTabs.Trigger name="account">
             <NativeTabs.Trigger.Icon sf="person.crop.circle" drawable="ic_menu_myplaces" />
             <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>

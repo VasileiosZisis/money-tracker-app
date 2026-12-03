@@ -120,6 +120,13 @@ carry the account-local month and use an account-and-filter-bound cursor.
 Financial query caches are in memory for one session and are cleared at
 sign-out or when the account loses completed setup.
 
+Native writes use the bounded mobile PostgreSQL executor. Shared server
+validation determines values and classification eligibility for both clients.
+Transaction creation and explicit interrupted-save reconciliation serialize on
+the same account-and-key receipt scope. A committed receipt survives edits and
+deletions, and an explicitly closed key rejects late submissions. See the
+[mobile transaction contract](MOBILE_AUTH_API.md#transaction-creation-and-reconciliation).
+
 Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required

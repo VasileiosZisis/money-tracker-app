@@ -19,6 +19,11 @@ type MemoryDatabase = {
   refresh: Map<string, Refresh>;
   buckets: Map<string, Bucket>;
   bucketCount: number;
+  writePreferences: Map<string, { hasCompletedSetup: boolean; timeZone: string | null }>;
+  writeCategories: Map<string, { userId: string; type: "INCOME" | "EXPENSE" }>;
+  writeSubcategories: Map<string, string>;
+  writeReceipts: Map<string, { requestDigest: Uint8Array | null; transactionId: string | null }>;
+  writtenTransactions: Map<string, readonly MobileParameter[]>;
 };
 
 export const initialTime = Date.parse("2026-11-26T12:00:00.000Z");
@@ -38,6 +43,8 @@ function emptyDatabase(): MemoryDatabase {
   return {
     users: new Set(), accounts: new Map(), challenges: new Map(), sessions: new Map(), refresh: new Map(),
     buckets: new Map(), bucketCount: 0,
+    writePreferences: new Map(), writeCategories: new Map(), writeSubcategories: new Map(),
+    writeReceipts: new Map(), writtenTransactions: new Map(),
   };
 }
 
@@ -104,6 +111,51 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
     }
 
     switch (name) {
+      case "lockWriteKey":
+        step("finance.key");
+        assert.match(String(first), /^-?\d+$/);
+        return [{}];
+      case "lockFinancialAccount": {
+        step("finance.account");
+        const row = state.sessions.get(String(first));
+        const preferences = state.writePreferences.get(String(second));
+        return row && preferences && row.userId === second && !row.revokedAt &&
+          row.accessExpiresAt.getTime() > fake.now && row.absoluteExpiresAt.getTime() > fake.now &&
+          digestKey(row.accessTokenDigest) === digestKey(binary(third)) ? [preferences] : [];
+      }
+      case "readWriteReceipt": {
+        step("finance.receipt.read");
+        const receipt = state.writeReceipts.get(JSON.stringify([first, second, third]));
+        return receipt ? [receipt] : [];
+      }
+      case "lockOwnedCategoryType": {
+        step("finance.category");
+        const category = state.writeCategories.get(String(second));
+        return category && category.userId === first ? [{ type: category.type }] : [];
+      }
+      case "lockOwnedSubcategory": {
+        step("finance.subcategory");
+        return state.writeCategories.get(String(second))?.userId === first &&
+          state.writeSubcategories.get(String(third)) === second ? [{ id: third }] : [];
+      }
+      case "insertFinancialTransaction":
+        if (step("finance.transaction.insert")) return 0;
+        assert.equal(state.writtenTransactions.has(String(first)), false);
+        state.writtenTransactions.set(String(first), values);
+        return 1;
+      case "insertWriteReceipt": {
+        if (step("finance.receipt.insert")) return 0;
+        const scope = JSON.stringify([first, second, third]);
+        assert.equal(state.writeReceipts.has(scope), false);
+        if (fifth === null) {
+          assert.equal(fourth, null);
+          state.writeReceipts.set(scope, { requestDigest: null, transactionId: null });
+        } else {
+          assert.ok(state.writtenTransactions.has(String(fifth)));
+          state.writeReceipts.set(scope, { requestDigest: binary(fourth), transactionId: String(fifth) });
+        }
+        return 1;
+      }
       case "clock":
         step("clock");
         assert.equal(sql, "SELECT date_trunc('milliseconds', clock_timestamp()) AS \"now\"");

@@ -44,6 +44,7 @@ model User {
   accounts               Account[]
   sessions               Session[]
   mobileSessions         MobileSession[]
+  mobileWriteReceipts    MobileWriteReceipt[]
   categories             Category[]
   transactions           Transaction[]
   balanceAdjustments     BalanceAdjustment[]
@@ -53,6 +54,19 @@ model User {
   plannedIncomeOccurrences PlannedIncomeOccurrence[]
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
+}
+
+model MobileWriteReceipt {
+  userId         String
+  operation      String
+  key            String   @db.Uuid
+  requestDigest  Bytes?
+  transactionId  String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Keep the result ID after an individual transaction is deleted.
+  @@id([userId, operation, key])
 }
 
 model BalanceAdjustment {

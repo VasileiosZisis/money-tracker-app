@@ -49,6 +49,12 @@ refresh either view and use Load more to continue through the filtered list.
 The [financial read contract](../docs/MOBILE_AUTH_API.md#financial-reads)
 describes the API and its server-only cursor configuration.
 
+Use **Add Expense** to record an online expense. The form defaults to the
+account's date and lists active expense categories. A confirmed save refreshes
+Dashboard and transaction history. If a save is interrupted, retry the same
+draft or review the affected month in Transactions and confirm the previous
+save. The app resolves the original key before allowing a replacement.
+
 From the repository root, `node --import tsx --test mobile/tests/account-session.test.cjs`
 runs the targeted native session and formatting tests after both package installs.
 

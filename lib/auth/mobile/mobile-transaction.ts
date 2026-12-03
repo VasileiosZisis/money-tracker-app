@@ -4,7 +4,7 @@ import { performance } from "node:perf_hooks";
 
 import { mobileStatements, type MobileStatement } from "./mobile-statements";
 
-export type MobileParameter = string | number | Date | Uint8Array | readonly string[];
+export type MobileParameter = string | number | Date | Uint8Array | readonly string[] | null;
 type DriverResult = { command: string; rowCount: number | null; rows: unknown[] };
 
 export type MobileLease = {

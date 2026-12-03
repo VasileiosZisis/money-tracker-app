@@ -46,6 +46,33 @@ export const mobileStatements = {
       AND s."accessExpiresAt" > auth_time."now" AND s."absoluteExpiresAt" > auth_time."now"
   `],
   readRefreshSessionId: ["SELECT", 'SELECT "sessionId" FROM "MobileRefreshCredential" WHERE "tokenDigest" = $1'],
+  lockWriteKey: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock($1::bigint)"],
+  lockFinancialAccount: ["SELECT", `
+    SELECT u."hasCompletedSetup", u."timeZone"
+    FROM "MobileSession" s JOIN "User" u ON u."id" = s."userId"
+    WHERE s."id" = $1 AND u."id" = $2 AND s."accessTokenDigest" = $3
+      AND s."revokedAt" IS NULL AND s."accessExpiresAt" > ${clock} AND s."absoluteExpiresAt" > ${clock}
+    FOR SHARE OF s, u
+  `],
+  readWriteReceipt: ["SELECT", `
+    SELECT "requestDigest", "transactionId" FROM "MobileWriteReceipt"
+    WHERE "userId" = $1 AND "operation" = $2 AND "key" = $3::uuid
+  `],
+  lockOwnedCategoryType: ["SELECT", `
+    SELECT "type" FROM "Category" WHERE "userId" = $1 AND "id" = $2 FOR SHARE
+  `],
+  lockOwnedSubcategory: ["SELECT", `
+    SELECT t."id" FROM "Tag" t JOIN "Category" c ON t."categoryId" = c."id"
+    WHERE c."userId" = $1 AND c."id" = $2 AND t."id" = $3 FOR SHARE OF t
+  `],
+  insertFinancialTransaction: ["INSERT", `
+    INSERT INTO "Transaction" ("id", "userId", "type", "amount", "localDate", "categoryId", "tagId", "source", "note", "updatedAt")
+    VALUES ($1, $2, $3::"TransactionType", $4::numeric, $5, $6, $7, $8, $9, ${clock})
+  `],
+  insertWriteReceipt: ["INSERT", `
+    INSERT INTO "MobileWriteReceipt" ("userId", "operation", "key", "requestDigest", "transactionId")
+    VALUES ($1, $2, $3::uuid, $4, $5)
+  `],
   lockSession: ["SELECT", `
     SELECT "id", "absoluteExpiresAt", "revokedAt" FROM "MobileSession" WHERE "id" = $1 FOR UPDATE
   `],

@@ -20,6 +20,10 @@ export type Transaction = {
 };
 export type TransactionPage = { month: string; currency: string; items: Transaction[]; nextCursor: string | null };
 export type TransactionFilters = { month?: string; type?: TransactionType; categoryId?: string; subcategoryId?: string; cursor?: string };
+export type ExpenseInput = {
+  type: "EXPENSE"; amount: string; localDate: string; categoryId: string;
+  subcategoryId: string | null; source: string | null; note: string | null;
+};
 
 type Challenge = { challengeId: string; nonce: string; expiresAt: string };
 export type Tokens = {
@@ -31,14 +35,28 @@ export type Tokens = {
 
 const errorCodes = [
   "GOOGLE_AUTH_FAILED", "WEB_ACCOUNT_REQUIRED", "UNAUTHENTICATED", "RATE_LIMITED", "TEMPORARILY_UNAVAILABLE",
-  "SETUP_REQUIRED", "INVALID_CURSOR", "VALIDATION_FAILED",
+  "SETUP_REQUIRED", "INVALID_CURSOR", "VALIDATION_FAILED", "IDEMPOTENCY_CONFLICT",
 ] as const;
 type ErrorCode = typeof errorCodes[number] | "NETWORK" | "INVALID_RESPONSE";
 
 export class AccountApiError extends Error {
-  constructor(readonly code: ErrorCode, readonly status?: number, readonly retryAfterSeconds?: number) {
+  constructor(
+    readonly code: ErrorCode, readonly status?: number, readonly retryAfterSeconds?: number,
+    readonly fieldErrors?: Partial<Record<keyof ExpenseInput, string>>,
+  ) {
     super(code);
   }
+}
+
+function expenseFields(value: unknown) {
+  const messages: Partial<Record<keyof ExpenseInput, string>> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return messages;
+  const fields = value as Record<string, unknown>;
+  for (const field of ["amount", "localDate", "categoryId", "subcategoryId", "source", "note"] as const) {
+    const list = fields[field];
+    if (Array.isArray(list) && typeof list[0] === "string" && list[0].length <= 180) messages[field] = list[0];
+  }
+  return messages;
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -160,7 +178,8 @@ function withQuery(path: string, values: TransactionFilters | { type?: Transacti
 }
 
 export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
-  async function request(path: string, signal?: AbortSignal, body?: Record<string, string>, accessToken?: string, sessionSignal?: AbortSignal) {
+  async function request(path: string, signal?: AbortSignal, body?: Record<string, string | null>,
+    accessToken?: string, sessionSignal?: AbortSignal, idempotencyKey?: string, successStatus = 200) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted || sessionSignal?.aborted) abort();
@@ -174,6 +193,7 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
           Accept: "application/json",
           ...(body && { "Content-Type": "application/json" }),
           ...(accessToken && { Authorization: "Bearer " + accessToken }),
+          ...(idempotencyKey && { "Idempotency-Key": idempotencyKey }),
         },
         credentials: "omit",
         redirect: "error",
@@ -188,9 +208,10 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
         throw new AccountApiError(
           knownCode ?? "INVALID_RESPONSE", response.status,
           Number.isSafeInteger(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+          knownCode === "VALIDATION_FAILED" ? expenseFields(payload?.error?.fieldErrors) : undefined,
         );
       }
-      if (response.status !== 200 || !/^application\/json\b/i.test(response.headers.get("Content-Type") ?? "")) {
+      if (response.status !== successStatus || !/^application\/json\b/i.test(response.headers.get("Content-Type") ?? "")) {
         throw new AccountApiError("INVALID_RESPONSE", response.status);
       }
       return object(await response.json()).data;
@@ -220,13 +241,26 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     async dashboard(accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return dashboard(await request("dashboard", signal, undefined, accessToken, sessionSignal));
     },
-    async categories(type: TransactionType | undefined, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal): Promise<Category[]> {
-      const path = withQuery("categories", { type, includeArchived: "true" });
+    async categories(type: TransactionType | undefined, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal, includeArchived = true): Promise<Category[]> {
+      const path = withQuery("categories", { type, includeArchived: includeArchived ? "true" : undefined });
       return array(object(await request(path, signal, undefined, accessToken, sessionSignal)).items).map((value) =>
         ({ ...categoryRef(value), subcategories: array(object(value).subcategories).map(subcategory) }));
     },
     async transactions(filters: TransactionFilters, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return transactionPage(await request(withQuery("transactions", filters), signal, undefined, accessToken, sessionSignal));
+    },
+    async createExpense(input: ExpenseInput, key: string, accessToken: string, sessionSignal: AbortSignal) {
+      const value = object(await request("transactions", undefined, input, accessToken, sessionSignal, key, 201));
+      if (!isStringMatching(value.id, /^[A-Za-z0-9_-]{1,256}$/)) throw new AccountApiError("INVALID_RESPONSE");
+      return { id: value.id };
+    },
+    async reconcileExpense(key: string, accessToken: string, sessionSignal: AbortSignal) {
+      const value = object(await request("transactions/reconcile", undefined, {}, accessToken, sessionSignal, key));
+      if (value.status === "closed") return { status: "closed" } as const;
+      if (value.status === "recorded" && isStringMatching(value.id, /^[A-Za-z0-9_-]{1,256}$/)) {
+        return { status: "recorded", id: value.id } as const;
+      }
+      throw new AccountApiError("INVALID_RESPONSE");
     },
     async logout(refreshToken: string) {
       if (await request("auth/logout", undefined, { refreshToken }) !== null) {

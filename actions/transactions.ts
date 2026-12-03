@@ -1,7 +1,6 @@
 "use server";
 
 import { Prisma } from "@/generated/prisma/client";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import {
@@ -15,6 +14,8 @@ import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { readCategoryReferences, readTransactions } from "@/lib/server/financial-reads";
+import { revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
+import { transactionCreateValues, validateTransactionClassification } from "@/lib/server/transaction-create";
 import { transactionInputSchema, transactionTypeSchema } from "@/lib/validators/transaction";
 import { subcategoryIdSchema } from "@/lib/validators/subcategory";
 
@@ -89,58 +90,8 @@ export async function getTransactionFormMeta() {
   };
 }
 
-async function assertCategoryForTransaction(
-  userId: string,
-  categoryId: string,
-  type: "INCOME" | "EXPENSE"
-) {
-  const category = await db.category.findFirst({
-    where: {
-      id: categoryId,
-      userId,
-    },
-    select: {
-      id: true,
-      type: true,
-    },
-  });
-
-  if (!category) {
-    return "Category not found.";
-  }
-
-  if (category.type !== type) {
-    return "Category type does not match transaction type.";
-  }
-
-  return null;
-}
-
-async function getValidatedSubcategoryIdForCreate(
-  userId: string,
-  categoryId: string,
-  subcategoryId: string | undefined,
-): Promise<ValidatedSubcategoryResult> {
-  if (!subcategoryId) {
-    return { subcategoryId: null as string | null };
-  }
-
-  const subcategory = await db.subcategory.findFirst({
-    where: {
-      id: subcategoryId,
-      categoryId,
-      category: {
-        userId,
-      },
-    },
-    select: { id: true },
-  });
-
-  if (!subcategory) {
-    return { error: "Subcategory does not belong to the selected category." };
-  }
-
-  return { subcategoryId: subcategory.id };
+async function readOwnedCategoryType(userId: string, categoryId: string) {
+  return (await db.category.findFirst({ where: { id: categoryId, userId }, select: { type: true } }))?.type;
 }
 
 async function getValidatedSubcategoryIdForUpdate(params: {
@@ -179,13 +130,6 @@ async function getValidatedSubcategoryIdForUpdate(params: {
   return { error: "Subcategory does not belong to the selected category." };
 }
 
-function revalidateTransactionPaths() {
-  revalidatePath("/transactions");
-  revalidatePath("/dashboard");
-  revalidatePath("/insights");
-  revalidatePath("/settings");
-}
-
 export async function createTransaction(input: {
   type: "INCOME" | "EXPENSE";
   amount: string | number;
@@ -202,38 +146,20 @@ export async function createTransaction(input: {
     return actionError(parsed.error.issues[0]?.message ?? "Invalid transaction input.");
   }
 
-  const categoryError = await assertCategoryForTransaction(
-    userId,
-    parsed.data.categoryId,
-    parsed.data.type,
+  const values = transactionCreateValues(parsed.data);
+  const error = await validateTransactionClassification(
+    parsed.data,
+    () => readOwnedCategoryType(userId, values.categoryId),
+    async () => !!await db.subcategory.findFirst({
+      where: { id: parsed.data.subcategoryId, categoryId: values.categoryId, category: { userId } },
+      select: { id: true },
+    }),
   );
-
-  if (categoryError) {
-    return actionError(categoryError);
-  }
-
-  const subcategoryResult = await getValidatedSubcategoryIdForCreate(
-    userId,
-    parsed.data.categoryId,
-    parsed.data.subcategoryId,
-  );
-
-  if ("error" in subcategoryResult) {
-    return actionError(subcategoryResult.error);
-  }
+  if (error) return actionError(error.message);
 
   try {
     const created = await db.transaction.create({
-      data: {
-        userId,
-        type: parsed.data.type,
-        amount: parsed.data.amount as Prisma.Decimal,
-        localDate: parsed.data.localDate,
-        categoryId: parsed.data.categoryId,
-        subcategoryId: subcategoryResult.subcategoryId,
-        source: parsed.data.source ?? null,
-        note: parsed.data.note ?? null,
-      },
+      data: { userId, ...values },
       select: { id: true },
     });
 
@@ -284,14 +210,14 @@ export async function updateTransaction(
     return actionError("Transaction not found.");
   }
 
-  const categoryError = await assertCategoryForTransaction(
-    userId,
-    parsed.data.categoryId,
-    parsed.data.type,
+  const categoryError = await validateTransactionClassification(
+    { ...parsed.data, subcategoryId: undefined },
+    () => readOwnedCategoryType(userId, parsed.data.categoryId),
+    async () => false,
   );
 
   if (categoryError) {
-    return actionError(categoryError);
+    return actionError(categoryError.message);
   }
 
   const subcategoryResult = await getValidatedSubcategoryIdForUpdate({
