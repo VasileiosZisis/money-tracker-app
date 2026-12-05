@@ -392,17 +392,25 @@ test("the allocation lock is followed by a fresh bucket read, including at capac
   assert.equal(fake.trace.includes("bucket.create"), false);
 });
 
-test("delayed cleanup preserves the hard cap while existing buckets can roll over in place", async () => {
+test("capacity pressure preserves active buckets and reclaims expired capacity before allocating", async () => {
   fake.state.capacity = 9_999;
   const input = sourceInput();
   assert.deepEqual(await rateLimit.admitMobileRateLimit(input), { status: "allowed" });
   assert.equal(fake.state.capacity, 10_000);
-  fake.now = epoch + minute;
   const other = { policy: input.policy, source: identifiedSource("192.0.2.43") } as const;
   assert.deepEqual(await rateLimit.admitMobileRateLimit(other), { status: "capacity_unavailable", retryAfterSeconds: 5 });
   assert.deepEqual(await rateLimit.admitMobileRateLimit(input), { status: "allowed" });
+  assert.equal(fake.state.buckets.values().next().value?.admittedCount, 2);
+
+  fake.now = epoch + minute;
+  assert.deepEqual(await rateLimit.admitMobileRateLimit(other), { status: "allowed" });
   assert.equal(fake.state.buckets.size, 1);
   assert.equal(fake.state.capacity, 10_000);
+  const otherKey = rateLimitKeys.deriveMobileRateLimitKey(
+    rateLimitKeys.readMobileRateLimitSecret() ?? assert.fail("Missing fixture secret"),
+    input.policy, "source", "ipv4:192.0.2.43",
+  );
+  assert.ok(fake.state.buckets.has(keyOf(input.policy, otherKey)));
   assert.deepEqual(fake.state.buckets.values().next().value?.expiresAt, new Date(epoch + 2 * minute));
 });
 
@@ -434,12 +442,12 @@ test("cleanup is bounded, preserves active buckets and returns capacity with the
   }
   assert.equal(fake.state.capacity, 1);
   fake.state.capacity = 208;
-  assert.deepEqual(await rateLimit.cleanupExpiredMobileRateLimits(), { status: "cleaned", bucketsDeleted: 200 });
+  assert.deepEqual(await rateLimit.cleanupExpiredMobileRateLimits(), { status: "cleaned", bucketsDeleted: 200, bucketsStored: 8 });
   assert.equal(fake.state.buckets.size, 8);
   assert.equal(fake.state.capacity, 8);
   const deletion = fake.statements.find(({ step }) => step === "bucket.cleanup");
   assert.deepEqual(deletion?.values, [new Date(fake.now), 200, new Date(fake.now)]);
-  assert.deepEqual(await rateLimit.cleanupExpiredMobileRateLimits(), { status: "cleaned", bucketsDeleted: 7 });
+  assert.deepEqual(await rateLimit.cleanupExpiredMobileRateLimits(), { status: "cleaned", bucketsDeleted: 7, bucketsStored: 1 });
   assert.equal(fake.state.capacity, 1);
   assert.equal(fake.state.buckets.values().next().value?.expiresAt.getTime(), epoch + minute);
 });

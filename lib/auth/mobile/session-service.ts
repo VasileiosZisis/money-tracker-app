@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID, timingSafeEqual } from "node:crypto";
 
+import { cleanExpiredMobileChallenges, countStoredChallenges, mobileChallengeCapacity } from "./cleanup-service";
 import {
   createMobileChallengeId,
   createMobileNonce,
@@ -35,6 +36,7 @@ type MobileTokens = {
 
 export type MobileChallengeResult =
   | { status: "issued"; challengeId: string; nonce: string; expiresAt: Date }
+  | { status: "capacity_unavailable"; retryAfterSeconds: number }
   | MobileDatabaseFailure;
 
 export type MobileGoogleExchangeInput = { challengeId: unknown; idToken: unknown };
@@ -81,6 +83,13 @@ function createSessionCredentials(now: Date, deadline: Date) {
 
 export function issueMobileAuthChallenge(): Promise<MobileChallengeResult> {
   return runMobileTransaction<MobileChallengeResult>(async (tx) => {
+    await tx.query("lockChallengeCapacity");
+    if (await countStoredChallenges(tx) >= mobileChallengeCapacity) {
+      const deleted = await cleanExpiredMobileChallenges(tx);
+      if (deleted === 0 || await countStoredChallenges(tx) >= mobileChallengeCapacity) {
+        return { status: "capacity_unavailable", retryAfterSeconds: 30 };
+      }
+    }
     const now = await readMobileDatabaseTime(tx);
     const challengeId = createMobileChallengeId();
     const nonce = createMobileNonce();

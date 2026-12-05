@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage } from "node:http";
+import https from "node:https";
 import { register } from "node:module";
 import { beforeEach, mock, test } from "node:test";
 
@@ -25,6 +28,7 @@ const {
   revokeMobileSessionById, rotateMobileRefresh,
 } = await import("./session-service");
 const { cleanupExpiredMobileAuthRecords } = await import("./cleanup-service");
+const { POST: runScheduledMaintenance } = await import("../../../app/api/internal/mobile-maintenance/route");
 
 const audience = "100000000001-fixture-mobile.apps.googleusercontent.com";
 const presenter = "100000000002-fixture-android.apps.googleusercontent.com";
@@ -38,6 +42,7 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const expiry = (offset: number) => new Date(initialTime + offset);
 let failGoogleKeys = false;
+const heartbeat = "https://hc-ping.com/00000000-0000-4000-8000-000000000001";
 
 mock.timers.enable({ apis: ["Date"], now: initialTime });
 mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
@@ -128,7 +133,24 @@ test("challenge issuance uses the database clock, persists only the digest and r
     expiresAt: new Date(fake.now + 5 * minute), consumedAt: null,
   });
   assert.deepEqual(result.expiresAt, stored?.expiresAt);
-  assert.deepEqual(fake.trace, ["tx.begin", "tx.settings", "tx.settings", "tx.settings", "clock", "challenge.create", "tx.beforeCommit", "tx.commit", "tx.afterCommit"]);
+  assert.deepEqual(fake.trace, ["tx.begin", "tx.settings", "tx.settings", "tx.settings", "challenge.capacity.lock", "challenge.capacity.count", "clock", "challenge.create", "tx.beforeCommit", "tx.commit", "tx.afterCommit"]);
+});
+
+test("challenge capacity denies new allocation when all stored challenges are live", async () => {
+  for (let i = 0; i < 500; i++) seedChallenge();
+  assert.deepEqual(await issueMobileAuthChallenge(), { status: "capacity_unavailable", retryAfterSeconds: 30 });
+  assert.equal(fake.state.challenges.size, 500);
+  assert.equal(fake.trace.includes("challenge.create"), false);
+});
+
+test("challenge pressure reclaims only one expired batch and keeps live challenges", async () => {
+  const live = seedChallenge();
+  for (let i = 0; i < 499; i++) seedChallenge({ expiresAt: expiry(0) });
+  const result = await issueMobileAuthChallenge();
+  assert.equal(result.status, "issued");
+  assert.equal(fake.state.challenges.size, 451);
+  assert.ok(fake.state.challenges.has(live));
+  assert.equal(fake.trace.filter((step) => step === "cleanup.challenge.lock").length, 1);
 });
 
 test("challenge issuance with a failed write or an ambiguous commit returns no secret", async () => {
@@ -477,7 +499,7 @@ test("cleanup bounds each batch, prunes only absolutely expired history and neve
   }
 
   const first = await cleanupExpiredMobileAuthRecords();
-  assert.deepEqual(first, { status: "cleaned", challengesDeleted: 50, refreshCredentialsDeleted: 200, sessionsDeleted: 0 });
+  assert.deepEqual(first, { status: "cleaned", challengesDeleted: 50, challengesStored: 3, refreshCredentialsDeleted: 200, sessionsDeleted: 0 });
   assert.ok(fake.state.sessions.has(heavyId));
   assert.equal(fake.state.challenges.size, 3);
   const childDelete = fake.sql.find(({ step }) => step === "cleanup.refresh.delete");
@@ -493,10 +515,80 @@ test("cleanup bounds each batch, prunes only absolutely expired history and neve
   assert.deepEqual(fake.sql.find(({ step }) => step === "cleanup.session.lock")?.values, [20]);
 
   assert.deepEqual(await cleanupExpiredMobileAuthRecords(), {
-    status: "cleaned", challengesDeleted: 2, refreshCredentialsDeleted: 30, sessionsDeleted: 20,
+    status: "cleaned", challengesDeleted: 2, challengesStored: 1, refreshCredentialsDeleted: 30, sessionsDeleted: 20,
   });
   assert.equal(fake.state.sessions.has(heavyId), false);
   assert.equal(fake.state.refresh.has(keep.refreshDigestKey), true);
   assert.equal(fake.state.challenges.has(pinnedChallenge), true);
   assert.equal(fake.state.sessions.size, 3);
+});
+
+test("the hourly runner is production-only, needs its own credential and reports cleanup and failures without data", async (t) => {
+  const key = Buffer.alloc(32, 23).toString("base64url");
+  const settings = { VERCEL: "1", VERCEL_ENV: "preview", CRON_SECRET: key, MOBILE_MAINTENANCE_HEARTBEAT_URL: heartbeat };
+  for (const [name, value] of Object.entries(settings)) {
+    const previous = process.env[name];
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+    process.env[name] = value;
+  }
+  const log = t.mock.method(console, "info", () => {});
+  const maintenancePings: string[] = [];
+  let heartbeatAvailable = true;
+  t.mock.method(https, "get", (options: https.RequestOptions, onResponse: (message: IncomingMessage) => void) => {
+    assert.equal(fake.inTransaction, false);
+    assert.equal(options.hostname, "hc-ping.com");
+    assert.ok(options.signal);
+    maintenancePings.push(`https://${options.hostname}${options.path}`);
+    const request = new EventEmitter();
+    queueMicrotask(() => {
+      if (heartbeatAvailable) onResponse({ statusCode: 200, resume() {} } as IncomingMessage);
+      else request.emit("error", new Error("Unavailable heartbeat fixture"));
+    });
+    return request;
+  });
+  const run = (authorization: string = `Bearer ${key}`) => runScheduledMaintenance(new Request(
+    "https://www.cashcontour.com/api/internal/mobile-maintenance", { method: "POST", headers: { authorization } },
+  ));
+
+  assert.equal((await run()).status, 404);
+  process.env.VERCEL_ENV = "production";
+  assert.equal((await run("Bearer wrong")).status, 401);
+  assert.equal((await run(`Bearer ${key}, Bearer ${key}`)).status, 401);
+  process.env.MOBILE_MAINTENANCE_HEARTBEAT_URL = "https://example.test/invalid";
+  assert.equal((await run()).status, 503);
+  assert.equal(fake.trace.length, 0);
+  assert.deepEqual(maintenancePings, []);
+
+  process.env.MOBILE_MAINTENANCE_HEARTBEAT_URL = heartbeat;
+  const live = seedChallenge();
+  seedChallenge({ expiresAt: expiry(0) });
+  const success = await run();
+  assert.equal(success.status, 204);
+  assert.equal(success.headers.get("cache-control"), "no-store");
+  assert.deepEqual(maintenancePings, [heartbeat]);
+  assert.deepEqual([...fake.state.challenges.keys()], [live]);
+
+  for (let i = 0; i < 50; i++) seedChallenge({ expiresAt: expiry(0) });
+  assert.equal((await run()).status, 503);
+  assert.equal(maintenancePings.at(-1), `${heartbeat}/fail`);
+
+  fake.failAt = "cleanup.challenge.lock";
+  assert.equal((await run()).status, 503);
+  assert.equal(maintenancePings.at(-1), `${heartbeat}/fail`);
+
+  fake.failAt = "rate.capacity.lock";
+  assert.equal((await run()).status, 503);
+  assert.equal(maintenancePings.at(-1), `${heartbeat}/fail`);
+
+  fake.failAt = "";
+  for (let i = 0; i < 399; i++) seedChallenge();
+  assert.equal((await run()).status, 503);
+  assert.equal(maintenancePings.at(-1), `${heartbeat}/fail`);
+  assert.equal(fake.state.challenges.size, 400);
+
+  fake.state.challenges.clear();
+  heartbeatAvailable = false;
+  assert.equal((await run()).status, 503);
+  const diagnostics = JSON.stringify(log.mock.calls.map(({ arguments: args }) => args));
+  for (const secret of [key, heartbeat, live]) assert.equal(diagnostics.includes(secret), false);
 });

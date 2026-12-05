@@ -1,0 +1,9 @@
+{
+  "schedules": {
+    "mobile-auth-maintenance": {
+      "schedule": "17 * * * *",
+      "path": "/api/internal/mobile-maintenance",
+      "requestMethod": "POST"
+    }
+  }
+}

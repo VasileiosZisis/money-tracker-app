@@ -193,55 +193,66 @@ and verify Vercel admission and a path-scoped emergency deny before opening
 mobile access. Keep runtime traces, WAF logs and log drains free of request
 credentials and bodies, database parameters, Google claims and financial
 responses. Use route, status, elapsed time, random request ID and aggregate
-counts for diagnostics. Review expired-record cleanup on the isolated target
-and arrange a private, single-instance schedule independent of a developer's
-computer. Reuse the bounded cleanup services below. A daily-only scheduler
-does not meet the one-minute pilot maintenance target. Keep the API closed
-until the maintenance executor, its access and its missed-run alert are verified.
+counts for diagnostics. Keep the API closed until the hourly maintenance run,
+its narrow authorization, and its missed-run alert are verified.
 
 ## Pilot maintenance and enablement
 
-Propose one scheduled invocation per minute on a separately approved
-private operator host. Use a dedicated runner authorized only for the
-reviewed non-production target, with an operator allowlist, scoped database
-credential and a single-instance lock. Run one batch of each existing
-cleanup service separately. The auth batch remains limited to 50 expired
-challenges, 20 absolutely expired sessions and 200 refresh-history rows.
-The limiter batch deletes at most 200 expired buckets. Challenges expire
-after five minutes, and refresh history remains through each session's
-absolute deadline except for user deletion.
+Vercel Schedules runs `mobile-auth-maintenance` hourly at minute 17 UTC
+with the Hobby delivery window. The schedule calls a Production-only
+`POST /api/internal/mobile-maintenance` using a dedicated 32-byte random
+base64url `CRON_SECRET`. This credential authorizes only this operation and
+never leaves Vercel. The runner uses the existing server-side mobile pool.
+Preview schedules start inactive, and the route refuses Preview calls before
+connecting to PostgreSQL. GitHub Actions would add a second runtime and
+authorization path, minute usage, and scheduling delays on the default branch.
+[Vercel Schedules limits](https://vercel.com/docs/schedules/limits) ·
+[Scheduled handler authorization](https://vercel.com/docs/schedules/handle-runs) ·
+[GitHub scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
-Record aggregate deleted counts, elapsed time, safe failures and bucket
-utilization without identity or credential data. Investigate repeated full
-batches, capacity rejections or missed runs. For backlog, an operator can
-authorize at most three additional batches per service in one run, with
-the same single-instance control and cooldown before a repeat. A failed
-batch rolls back, admission stays enforced, and expired auth remains
-invalid. Escalate persistent saturation or failures by disabling ingress
-and restoring the API flag to `false` across deployments before review.
-Never delete active buckets to make room.
+A run performs two separate transactions. Auth cleanup removes at most 50
+expired challenges, 20 absolutely expired session rows, and 200 refresh-history
+rows. Limiter cleanup reclaims at most 200 expired buckets. The transactions
+preserve active records, keep consumed refresh history through its parent's
+absolute expiry, and leave all transaction receipts outside cleanup. Duplicate
+deliveries can safely run the same bounded cleanup again. Path schedules do
+not retry failures. Session validity and rate enforcement remain independent
+of successful cleanup.
 
-Vercel Cron Jobs target a project's production deployment, and Hobby
-permits daily runs. Pro and Enterprise permit minutely runs. The newer
-Vercel Schedules supports private functions in beta; target isolation,
-feature approval and repeat-delivery behavior would need confirmation
-before selecting it. The private operator proposal avoids a maintenance
-HTTP endpoint and remains subject to separate approval. No scheduler is
-installed here.
-[Vercel Cron Jobs](https://vercel.com/docs/schedules/cron-jobs) ·
-[Cron limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) ·
-[Vercel Schedules](https://vercel.com/docs/schedules)
+At 500 stored challenges, an issuance transaction reclaims one expired batch
+and rechecks capacity before inserting. A PostgreSQL transaction advisory lock
+serializes issuance. A new bucket allocation at the 10,000-row cap can reclaim
+one expired batch while holding the existing capacity lock, with deletion and
+ledger changes in the same transaction. Both paths fail closed if active
+records fill capacity. An owner making ten sign-in attempts in an hour fits in
+one scheduled challenge batch. A single unauthenticated source can create up to
+600 challenges in an hour under its 10/minute policy if capacity is available,
+and an influx from many sources can hit either storage cap sooner. Demand cleanup
+keeps expired records from exhausting admission between hours. Sustained
+distributed traffic can still consume live capacity or infrastructure usage.
+Use the platform firewall and disable the pilot if high usage persists.
 
-Before enabling the pilot, verify both unapplied migrations on disposable
-PostgreSQL, verify the mobile executor through the intended pooler,
-approve the maintenance plan, and confirm the selected private ingress,
-spoofing resistance, Node.js runtime, dedicated secrets and Google audience
-and presenters. Verify live Google and deployment behavior under separate
-authorization, and triage existing dependency advisories. Signed physical
-iOS verification remains mandatory before iOS release. Use infrastructure
-abuse protection independently of application admission. The 10,000-bucket
-cap bounds limiter storage. Aggregate traffic and authentication challenge
-and session storage need separate controls and monitoring.
+Use one independent Healthchecks.io Free check with a 60-minute period and
+25-minute grace, and verify alert delivery to the owner. Save its ping URL as
+the Production-only `MOBILE_MAINTENANCE_HEARTBEAT_URL` secret. The runner sends
+only success/failure, with no request, credential, or account details. It reports
+failure for either database error, a full batch, or occupancy at or above 400
+challenges or 8,000 buckets after cleanup. If the runner misses the grace period
+or can't deliver the heartbeat, the monitor alerts independently. Use the
+aggregate counts in Vercel logs to diagnose the affected batch. On repeated
+failure or pressure, publish the mobile-only deny, verify web health, and review
+the existing schedule and database usage before reopening. [Healthchecks documentation](https://healthchecks.io/docs/)
+
+Budget 744 invocations in a 31-day month before manual runs, against Vercel's
+5,000-run Hobby schedule allowance. Budget two seconds of active CPU per
+invocation, about 0.42 CPU-hours monthly. The 24-second wall-clock limit covers
+the two transaction time budgets and the heartbeat. At five minutes of Neon
+idle time and 0.25 CU, budgeting six minutes per run adds about 18.6 CU-hours
+per 31 days. Recheck measured use together
+with the web and shared infrastructure before activation and after the first
+pilot day. Confirm the production schedule, one successful manual run, the
+missed-run alert, diagnostic redaction, and failed/duplicate run behavior while
+the WAF block and mobile enable flag remain in place. [Neon Free limits](https://neon.com/blog/neon-free-plan-1-gb-per-project)
 
 ## Task 5E HTTP and transaction verification
 

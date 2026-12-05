@@ -5,6 +5,11 @@ const clock = "date_trunc('milliseconds', clock_timestamp())";
 // Only these statements can run through a mobile transaction callback.
 export const mobileStatements = {
   clock: ["SELECT", `SELECT ${clock} AS "now"`],
+  // Two-integer advisory keys are separate from the bigint transaction receipt keys.
+  lockChallengeCapacity: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock(1128480084, 1)"],
+  countChallengesAtCapacity: ["SELECT", `
+    SELECT count(*)::int AS "count" FROM (SELECT 1 FROM "MobileAuthChallenge" LIMIT $1) AS bounded
+  `],
   insertChallenge: ["INSERT", `
     INSERT INTO "MobileAuthChallenge" ("id", "nonceDigest", "createdAt", "expiresAt")
     VALUES ($1, $2, $3, $4)

@@ -115,8 +115,9 @@ Committed denials use a positive ceiling of the remaining seconds.
 [PostgreSQL Read Committed](https://www.postgresql.org/docs/current/transaction-iso.html)
 
 The cap is **10,000 total bucket rows** across all policies and instances,
-plus the singleton ledger. At capacity, new scopes receive a temporary
-rejection with a five-second retry hint. Existing scopes still follow their
+plus the singleton ledger. At capacity, a new scope first reclaims one bounded
+expired batch under the ledger lock. If no capacity is recovered, it returns a
+temporary rejection with a five-second retry hint. Existing scopes follow their
 own windows. New allocations and cleanup contend on the ledger. Abuse or
 delayed cleanup can temporarily block legitimate new scopes. The minute
 and challenge windows expire logically at their recorded deadlines.
@@ -127,13 +128,10 @@ space. Application limiting is one layer of abuse protection.
 Cleanup takes the capacity lock, samples the database clock, and deletes
 up to **200 expired rows** in indexed order with `FOR UPDATE SKIP LOCKED`.
 The delete rechecks expiry and returns capacity in the same transaction.
-It skips rows under contention. Keep rate-limit cleanup and the existing
-authentication-record cleanup in separate bounded transactions. A future
-authorized maintenance caller can run single batches, measure deleted
-counts and capacity rejections, and schedule follow-up batches if needed.
-No scheduler is installed. Failure or delay keeps the limiter in force.
-Approve an invocation strategy for both cleanup services before enabling
-the authentication API.
+It skips rows under contention. Scheduled authentication and rate-limit
+cleanup use separate bounded transactions. The hourly runner reports committed
+batch counts and remaining bucket occupancy. Failure or delay keeps the limiter
+in force. [Pilot maintenance](MOBILE_AUTH_API.md#pilot-maintenance-and-enablement)
 [PostgreSQL locking clauses](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE)
 
 Standalone limiter operations and both cleanup services use the

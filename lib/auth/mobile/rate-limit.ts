@@ -45,12 +45,12 @@ export type MobileRateLimitResult =
   | { status: "scope_unavailable" }
   | MobileDatabaseFailure;
 
-export type MobileRateLimitCleanupResult = { status: "cleaned"; bucketsDeleted: number } | MobileDatabaseFailure;
+export type MobileRateLimitCleanupResult = { status: "cleaned"; bucketsDeleted: number; bucketsStored: number } | MobileDatabaseFailure;
 
 const minuteMs = 60_000;
 const capacityId = 1;
 const maxBuckets = 10_000;
-const cleanupBatchSize = 200;
+export const mobileRateLimitCleanupBatchSize = 200;
 const capacityRetrySeconds = 5;
 
 type BucketIdentity = { policy: PolicyName; bucketKey: Uint8Array };
@@ -91,6 +91,14 @@ async function lockCapacity(tx: MobileTransaction): Promise<number> {
 
 async function updateCapacity(tx: MobileTransaction, count: number, change: number): Promise<void> {
   requireSingleMobileWrite(await tx.query("updateCapacity", [capacityId, count, count + change]));
+}
+
+async function cleanExpiredBuckets(tx: MobileTransaction, capacity: number, now: Date): Promise<number> {
+  const limit = mobileRateLimitCleanupBatchSize;
+  const { rowCount } = await tx.query("deleteExpiredBuckets", [now, limit, now]);
+  if (rowCount > capacity || rowCount > limit) throw new Error("Invalid mobile rate limit cleanup count");
+  if (rowCount > 0) await updateCapacity(tx, capacity, -rowCount);
+  return rowCount;
 }
 
 async function readChallengeWindow(tx: MobileTransaction, challengeId: string) {
@@ -137,6 +145,7 @@ async function admitInTransaction(
 
   if (!bucket) {
     if (capacity === undefined) throw new Error("Missing mobile rate limit allocation lock");
+    if (capacity >= maxBuckets) capacity -= await cleanExpiredBuckets(tx, capacity, now);
     if (capacity >= maxBuckets) return { status: "capacity_unavailable", retryAfterSeconds: capacityRetrySeconds };
 
     requireSingleMobileWrite(await tx.query("insertBucket", [
@@ -202,11 +211,7 @@ export function cleanupExpiredMobileRateLimits(): Promise<MobileRateLimitCleanup
   return runMobileTransaction<MobileRateLimitCleanupResult>(async (tx) => {
     const capacity = await lockCapacity(tx);
     const now = await readMobileDatabaseTime(tx);
-    const { rowCount: bucketsDeleted } = await tx.query("deleteExpiredBuckets", [now, cleanupBatchSize, now]);
-    if (bucketsDeleted > capacity || bucketsDeleted > cleanupBatchSize) {
-      throw new Error("Invalid mobile rate limit cleanup count");
-    }
-    if (bucketsDeleted > 0) await updateCapacity(tx, capacity, -bucketsDeleted);
-    return { status: "cleaned", bucketsDeleted };
+    const bucketsDeleted = await cleanExpiredBuckets(tx, capacity, now);
+    return { status: "cleaned", bucketsDeleted, bucketsStored: capacity - bucketsDeleted };
   });
 }

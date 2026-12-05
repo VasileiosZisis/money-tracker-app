@@ -160,6 +160,12 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
         step("clock");
         assert.equal(sql, "SELECT date_trunc('milliseconds', clock_timestamp()) AS \"now\"");
         return [{ now: new Date(fake.now) }];
+      case "lockChallengeCapacity":
+        step("challenge.capacity.lock");
+        return [{}];
+      case "countChallengesAtCapacity":
+        step("challenge.capacity.count");
+        return [{ count: Math.min(Number(first), state.challenges.size) }];
       case "readAccess": {
         step("access.read");
         assert.match(sql, /WITH auth_time AS MATERIALIZED .*clock_timestamp\(\)/);

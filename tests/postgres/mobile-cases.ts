@@ -99,6 +99,32 @@ export async function mobileCases(target: FixtureTarget, run: RunCase) {
   }
 
   try {
+    await mobile("challenge capacity serializes concurrent allocations and bounds expired backlog recovery", async (fixture, _users, owned) => {
+      await fixture.observer.query(`
+        INSERT INTO "MobileAuthChallenge" ("id","nonceDigest","createdAt","expiresAt")
+        SELECT 'fixture-live-' || i, decode(repeat('01',32),'hex'), now(), now() + interval '5 minutes'
+        FROM generate_series(1,499) i
+      `);
+      const issue = () => withMobileExecutor(owned, session.issueMobileAuthChallenge);
+      const allocations = await Promise.all([issue(), issue()]);
+      assert.deepEqual(allocations.map((result) => result.status).sort(), ["capacity_unavailable", "issued"]);
+      assert.equal((await fixture.observer.query('SELECT count(*)::int AS count FROM "MobileAuthChallenge"')).rows[0].count, 500);
+
+      // Seed a pre-existing backlog above the new bound. The first request may reclaim 50 only.
+      await fixture.observer.query(`
+        INSERT INTO "MobileAuthChallenge" ("id","nonceDigest","createdAt","expiresAt")
+        SELECT 'fixture-expired-' || i, decode(repeat('02',32),'hex'), now() - interval '10 minutes', now() - interval '5 minutes'
+        FROM generate_series(1,51) i
+      `);
+      assert.equal((await issue()).status, "capacity_unavailable");
+      const { rows: [backlog] } = await fixture.observer.query(`
+        SELECT count(*)::int AS total, count(*) FILTER (WHERE "expiresAt" <= now())::int AS expired FROM "MobileAuthChallenge"
+      `);
+      assert.deepEqual(backlog, { total: 501, expired: 1 });
+      assert.equal((await issue()).status, "capacity_unavailable");
+      assert.equal((await fixture.observer.query('SELECT count(*)::int AS count FROM "MobileAuthChallenge"')).rows[0].count, 500);
+    });
+
     await mobile("concurrent challenge consumption, exact subject and unlinked proof", async (fixture, users, owned) => {
       const user = await fixtureUser(fixture, users);
       const input = await challenge(owned, user.subject);
@@ -258,21 +284,23 @@ export async function mobileCases(target: FixtureTarget, run: RunCase) {
       await fixture.observer.query('UPDATE "MobileRateLimitCapacity" SET "bucketCount" = 9999 WHERE "id" = 1');
       const a = await challenge(owned, "unused-a");
       const b = await challenge(owned, "unused-b");
+      const c = await challenge(owned, "unused-c");
       const admit = (challengeId: string) => withMobileExecutor(owned, () => limiter.admitMobileRateLimit({ policy: "exchange_challenge", challengeId }));
       const started = await Promise.all([admit(a.challengeId), admit(b.challengeId)]);
-      assert.deepEqual(started.map((result) => result.status).sort(), ["allowed", "capacity_unavailable"]);
+      assert.deepEqual(started.map((result) => result.status), ["allowed", "allowed"]);
       const cleanup = withMobileExecutor(owned, limiter.cleanupExpiredMobileRateLimits);
-      const extra = admit(started[0].status === "allowed" ? b.challengeId : a.challengeId);
-      assert.deepEqual(await cleanup, { status: "cleaned", bucketsDeleted: 200 });
-      const outcome = await extra;
-      assert.ok(outcome.status === "allowed" || outcome.status === "capacity_unavailable");
+      const extra = admit(c.challengeId);
+      const report = await cleanup;
+      assert.ok(report.status === "cleaned" && report.bucketsDeleted === 200);
+      assert.ok(report.bucketsStored === 9_601 || report.bucketsStored === 9_602);
+      assert.equal((await extra).status, "allowed");
       const { rows: [ledger] } = await fixture.observer.query(
         'SELECT "bucketCount", (SELECT count(*)::int FROM "MobileRateLimitBucket") AS actual FROM "MobileRateLimitCapacity"',
       );
       assert.equal(ledger.bucketCount, ledger.actual);
-      assert.equal(ledger.actual, outcome.status === "allowed" ? 9_801 : 9_800);
+      assert.equal(ledger.actual, 9_602);
       assert.equal((await fixture.observer.query('SELECT 1 FROM "MobileRateLimitBucket" WHERE "policy" = $1', ["exchange_challenge"])).rowCount,
-        outcome.status === "allowed" ? 2 : 1);
+        3);
     });
 
     await mobile("auth cleanup leaves retained history, bounds each batch and cascades user deletion", async (fixture, users, owned) => {
@@ -297,7 +325,7 @@ export async function mobileCases(target: FixtureTarget, run: RunCase) {
         FROM generate_series(1,205) i
       `, [cutoff]);
       const result = await withMobileExecutor(owned, cleanupExpiredMobileAuthRecords);
-      assert.deepEqual(result, { status: "cleaned", challengesDeleted: 50, sessionsDeleted: 19, refreshCredentialsDeleted: 200 });
+      assert.deepEqual(result, { status: "cleaned", challengesDeleted: 50, challengesStored: 3, sessionsDeleted: 19, refreshCredentialsDeleted: 200 });
       assert.equal((await fixture.observer.query('SELECT 1 FROM "MobileRefreshCredential" WHERE "sessionId" = $1', ["fixture-expired-session-1"])).rowCount, 5);
       assert.equal((await withMobileExecutor(owned, () => session.authenticateMobileAccess(active.accessToken))).status, "authenticated");
       await fixture.observer.query('DELETE FROM "User" WHERE "id" = $1', [user.userId]);

@@ -180,15 +180,24 @@ and [production API settings](MOBILE_AUTH_API.md#owner-only-production-configura
    Earlier transactions may already have committed. Verify catalog state before
    any reviewed `migrate resolve` or retry.
 4. Verify web sign-in and financial reads again, including existing transaction
-   history and settings. Confirm mobile routes still return their disabled
-   response. Confirm trusted ingress, diagnostics, connection headroom,
-   working cleanup and emergency path blocking before asking for activation.
-5. After separate activation approval, configure only the Production
-   variables for the existing verified owner ID and deploy the reviewed commit
-   with the flag enabled. Install the private signed APK. Check existing
-   account preferences and balances, record one real expense chosen by the
-   owner, verify exactly one matching entry in a fresh web view, then verify
-   cold session restore and device logout.
+   history and settings. Keep `MOBILE_AUTH_API_ENABLED=false` and the Production
+   mobile-only firewall block in place. With release approval, deploy the
+   reviewed maintenance change, configure its dedicated `CRON_SECRET` and
+   heartbeat secret, and verify scheduled cleanup, alerts and quota headroom.
+   Confirm the edge blocks `/api/v1` and its descendants, normal web access
+   works, and the maintenance endpoint rejects unauthorized calls without a
+   database connection. [Pilot maintenance](MOBILE_AUTH_API.md#pilot-maintenance-and-enablement)
+5. After activation approval, configure only the verified Production owner ID,
+   dedicated Google client IDs, and approved ingress. Build the enabled revision
+   with the mobile firewall block still in place. Keep the healthy disabled
+   deployment available for rollback. Open the mobile path for the controlled
+   acceptance window. Verify live source handling and bearer rejection, rate
+   limiting, and diagnostics with non-sensitive inputs, then complete fresh
+   web Google sign-in and APK sign-in on the existing account. Check preferences
+   and balances, record one real expense chosen by the owner, verify exactly one
+   matching web entry, then verify cold session restore and logout. If an
+   acceptance check fails, immediately re-enable the mobile firewall block and
+   roll back to the disabled deployment. Keep web authentication untouched.
 
 For an incident, apply the rehearsed Vercel Firewall deny rule for the exact
 `/api/v1` path and its descendants across project origins. Roll the Production

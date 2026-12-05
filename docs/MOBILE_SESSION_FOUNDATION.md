@@ -201,7 +201,7 @@ lookup result type. After the correction, the product owner confirmed that
 | `rotateMobileRefresh(refreshToken)` | Atomically consumes the current credential, inserts its successor, and replaces access. A recognized predecessor presented again revokes only its session before returning `credential_reused`. |
 | `logoutMobileSession(refreshToken)` | Revokes the session for a recognized current or rotated credential. A well-formed unknown credential or terminal session returns the same idempotent success. A malformed credential is distinguishable for API validation. |
 | `revokeMobileSessionById(sessionId)` | Revokes one live session under the same parent lock and returns `no_change` for an absent or terminal session. This is a persistence operation for trusted callers. |
-| `cleanupExpiredMobileAuthRecords()` | Returns committed deletion counts. One invocation locks at most 50 expired challenges and 20 absolutely expired sessions in deadline/ID order, and deletes at most 200 refresh rows across those parents. A parent is deleted only when its history is empty. |
+| `cleanupExpiredMobileAuthRecords()` | Returns committed deletion counts and bounded remaining challenge occupancy. One invocation locks at most 50 expired challenges and 20 absolutely expired sessions in deadline/ID order, and deletes at most 200 refresh rows across those parents. A parent is deleted only when its history is empty. |
 
 Session operations use a dedicated pg pool and one owned Read Committed
 connection per transition. The executor confirms terminal commands before
