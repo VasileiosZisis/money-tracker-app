@@ -16,7 +16,7 @@ export const subcategoryNameSchema = z
       .max(50, "Subcategory name must be between 1 and 50 characters."),
   );
 
-export const optionalSubcategoryIdSchema = z.preprocess((value) => {
+export const optionalSubcategoryIdSchema = z.preprocess((value: string | null | undefined) => {
   if (typeof value !== "string") {
     return undefined;
   }

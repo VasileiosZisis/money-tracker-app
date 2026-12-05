@@ -41,8 +41,7 @@ const optionalQueryStringSchema = z.preprocess(
 const balanceAdjustmentFields = {
   amount: z
     .string({
-      required_error: "Amount is required.",
-      invalid_type_error: "Amount must be a decimal string.",
+      error: ({ input }) => input === undefined ? "Amount is required." : "Amount must be a decimal string.",
     })
     .trim()
     .min(1, "Amount is required.")

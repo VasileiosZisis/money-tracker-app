@@ -3,7 +3,9 @@ import { z } from "zod";
 
 import {
   importPreviewFieldNames,
+  importRowLimitMessage,
   importRequiredFieldNames,
+  maxImportRows,
   type ImportColumnMapping,
   type ImportPreviewFieldName,
   type ImportRequiredFieldName,
@@ -11,6 +13,7 @@ import {
 import { categoryIdSchema, categoryNameSchema } from "@/lib/validators/category";
 import { subcategoryNameSchema } from "@/lib/validators/subcategory";
 import { localDateSchema, transactionTypeSchema } from "@/lib/validators/transaction";
+import { limitArraySize } from "./collection-size";
 
 const importRequiredString = (message: string) =>
   z.preprocess(
@@ -123,8 +126,10 @@ export const importCategoryResolutionSchema = z
 export const confirmImportSchema = z.object({
   previewGeneratedAt: previewTimestampSchema,
   confirmationToken: z.string().trim().min(1, "Confirmation token is required."),
-  rows: z.array(importPreviewConfirmationRowSchema).min(1, "No valid rows to import."),
-  categoryResolutions: z.array(importCategoryResolutionSchema).default([]),
+  rows: limitArraySize(maxImportRows, importRowLimitMessage)
+    .pipe(z.array(importPreviewConfirmationRowSchema).min(1, "No valid rows to import.")),
+  categoryResolutions: limitArraySize(maxImportRows, importRowLimitMessage)
+    .pipe(z.array(importCategoryResolutionSchema)).default([]),
 });
 
 export type ImportPreviewRow = z.infer<typeof importPreviewRowSchema>;

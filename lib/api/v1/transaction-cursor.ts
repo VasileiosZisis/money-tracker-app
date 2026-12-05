@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { decodeMobileSecret } from "@/lib/auth/mobile/credentials";
 import type { TransactionFilters, TransactionPosition } from "@/lib/server/financial-reads";
 
 type CursorScope = TransactionFilters & { userId: string; limit: number };
@@ -8,10 +9,7 @@ const tokenPart = /^[A-Za-z0-9_-]+$/;
 export const maxCursorLength = 1536;
 
 export function readTransactionCursorKey() {
-  const raw = process.env.MOBILE_TRANSACTION_CURSOR_SECRET;
-  if (!raw || raw.length !== 43 || !tokenPart.test(raw)) return null;
-  const key = Buffer.from(raw, "base64url");
-  return key.length === 32 && key.toString("base64url") === raw ? key : null;
+  return decodeMobileSecret(process.env.MOBILE_TRANSACTION_CURSOR_SECRET);
 }
 
 function sign(key: Buffer, scope: CursorScope, payload: string) {

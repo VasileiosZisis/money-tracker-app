@@ -20,9 +20,7 @@ function isValidLocalDate(value: string): boolean {
   );
 }
 
-const amountSchema = z
-  .union([z.string(), z.number()])
-  .transform((raw) => (typeof raw === "number" ? raw.toString() : raw.trim()))
+const decimalAmountSchema = z.string()
   .refine((value) => value.length > 0, "Amount is required.")
   .refine(
     (value) => /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value),
@@ -31,9 +29,13 @@ const amountSchema = z
   .transform((value) => new Prisma.Decimal(value))
   .refine((value) => value.gt(0), "Amount must be greater than 0.");
 
+const amountSchema = z.union([z.string(), z.number()])
+  .transform((raw) => (typeof raw === "number" ? raw.toString() : raw.trim()))
+  .pipe(decimalAmountSchema);
+
 const optionalString = (maxLength: number) =>
   z.preprocess(
-    (value) => {
+    (value: string | null | undefined) => {
       if (typeof value !== "string") {
         return undefined;
       }
@@ -66,7 +68,7 @@ export const transactionInputSchema = z.object({
 export type TransactionInput = z.infer<typeof transactionInputSchema>;
 
 export const mobileTransactionInputSchema = transactionInputSchema.extend({
-  amount: z.string().pipe(amountSchema).refine(
+  amount: z.string().trim().pipe(decimalAmountSchema).refine(
     (value) => value.lte("999999999999.99"),
     "Amount must be at most 999999999999.99.",
   ),

@@ -22,7 +22,11 @@ function decodeOpaqueValue(prefix: string, value: unknown): Buffer | null {
     return null;
   }
 
-  const encoded = value.slice(prefix.length);
+  return decodeMobileSecret(value.slice(prefix.length));
+}
+
+export function decodeMobileSecret(encoded: string | undefined): Buffer | null {
+  if (encoded?.length !== base64urlLength) return null;
   if (/[^A-Za-z0-9_-]/.test(encoded)) return null;
 
   const bytes = Buffer.from(encoded, "base64url");

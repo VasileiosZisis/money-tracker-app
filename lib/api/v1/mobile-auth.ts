@@ -3,7 +3,7 @@ import "server-only";
 import type { z } from "zod";
 
 import { isMobileChallengeId, isMobileToken } from "@/lib/auth/mobile/credentials";
-import { isMobileAuthApiEnabled } from "@/lib/auth/mobile/enablement";
+import { hasTrustedMobileSource, isMobileAuthApiEnabled, isMobileRequestOriginAllowed, isProductionMobilePilot } from "@/lib/auth/mobile/enablement";
 import { admitMobileRateLimit, type MobileSourceRateLimitPolicy } from "@/lib/auth/mobile/rate-limit";
 import { identifyMobileRequestSource } from "@/lib/auth/mobile/request-source";
 import {
@@ -24,8 +24,8 @@ import { parseApiJsonObject } from "./json-request";
 import { mobileAuthFailure } from "./mobile-auth-errors";
 
 function mobileAuthPost<Shape extends z.ZodRawShape>(
-  schema: z.ZodObject<Shape, "strict">,
-  handler: (request: Request, requestId: string, input: z.output<z.ZodObject<Shape, "strict">>) => Promise<Response>,
+  schema: z.ZodObject<Shape, z.core.$strict>,
+  handler: (request: Request, requestId: string, input: z.output<z.ZodObject<Shape, z.core.$strict>>) => Promise<Response>,
 ) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") return mobileMethodNotAllowed();
@@ -34,6 +34,12 @@ function mobileAuthPost<Shape extends z.ZodRawShape>(
     if (!isMobileAuthApiEnabled()) return apiError(requestId, "TEMPORARILY_UNAVAILABLE");
 
     try {
+      if (!isMobileRequestOriginAllowed(request)) return apiError(requestId, "TEMPORARILY_UNAVAILABLE");
+      if (isProductionMobilePilot()) {
+        if (!hasTrustedMobileSource(request)) return apiError(requestId, "TEMPORARILY_UNAVAILABLE");
+        // Challenge/exchange, refresh and logout accept credentials only in their documented JSON body.
+        if (request.headers.has("authorization")) return apiError(requestId, "INVALID_REQUEST");
+      }
       if (new URL(request.url).search) return apiError(requestId, "INVALID_REQUEST");
       const body = await parseApiJsonObject(request);
       if (!body.ok) return apiError(requestId, body.code);

@@ -74,7 +74,7 @@ export const mobileStatements = {
     VALUES ($1, $2, $3::uuid, $4, $5)
   `],
   lockSession: ["SELECT", `
-    SELECT "id", "absoluteExpiresAt", "revokedAt" FROM "MobileSession" WHERE "id" = $1 FOR UPDATE
+    SELECT "id", "userId", "absoluteExpiresAt", "revokedAt" FROM "MobileSession" WHERE "id" = $1 FOR UPDATE
   `],
   rereadRefresh: ["SELECT", `
     SELECT "expiresAt", "consumedAt" FROM "MobileRefreshCredential" WHERE "tokenDigest" = $1 AND "sessionId" = $2

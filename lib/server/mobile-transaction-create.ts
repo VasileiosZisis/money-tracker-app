@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { isMobileUserAllowed } from "@/lib/auth/mobile/enablement";
 import { optionalMobileRow, requireSingleMobileWrite, runMobileTransaction } from "@/lib/auth/mobile/lifecycle-store";
 import type { MobileTransaction } from "@/lib/auth/mobile/mobile-transaction";
 import type { TransactionInput } from "@/lib/validators/transaction";
@@ -26,6 +27,7 @@ function withMobileWriteScope<T>(
   const scope: WriteScope = [userId, operation, key];
   const lockId = createHash("sha256").update(JSON.stringify(scope)).digest().readBigInt64BE().toString();
   return runMobileTransaction<T | GuardFailure>(async (tx) => {
+    if (!isMobileUserAllowed(userId)) return { status: "invalid_credential" };
     // Reserve the receipt scope until commit without leaving a row for rejected validation.
     // A lock hash collision can only serialize independent keys. The primary key is authoritative.
     await tx.query("lockWriteKey", [lockId]);

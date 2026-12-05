@@ -229,7 +229,7 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
         step("session.lock");
         assert.match(sql, /FROM "MobileSession" WHERE "id" = \$1 FOR UPDATE$/);
         const row = state.sessions.get(String(first));
-        return row ? [{ id: row.id, revokedAt: row.revokedAt, absoluteExpiresAt: row.absoluteExpiresAt }] : [];
+        return row ? [{ id: row.id, userId: row.userId, revokedAt: row.revokedAt, absoluteExpiresAt: row.absoluteExpiresAt }] : [];
       }
       case "insertBucket": {
         const zero = step("rate.bucket.create");

@@ -1,18 +1,15 @@
 import "server-only";
 
 import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
+import { decodeMobileSecret } from "./credentials";
 
 type MobileRateLimitScope = "source" | "challenge" | "session" | "account";
 
 export function readMobileRateLimitSecret(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): KeyObject | null {
-  const encoded = env.MOBILE_RATE_LIMIT_KEY_SECRET;
-  if (encoded?.length !== 43 || /[^A-Za-z0-9_-]/.test(encoded)) return null;
-
-  const bytes = Buffer.from(encoded, "base64url");
-  if (bytes.length !== 32 || bytes.toString("base64url") !== encoded) return null;
-  return createSecretKey(bytes);
+  const bytes = decodeMobileSecret(env.MOBILE_RATE_LIMIT_KEY_SECRET);
+  return bytes ? createSecretKey(bytes) : null;
 }
 
 export function deriveMobileRateLimitKey(

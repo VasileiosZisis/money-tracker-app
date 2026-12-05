@@ -84,6 +84,8 @@ beforeEach(() => {
   revalidatePath.mock.resetCalls();
   process.env.MOBILE_TRANSACTION_CURSOR_SECRET = Buffer.alloc(32, 54).toString("base64url");
   delete process.env.MOBILE_AUTH_PRIVATE_PROXY_KEY;
+  delete process.env.MOBILE_PILOT_OWNER_USER_ID;
+  delete process.env.MOBILE_AUTH_PRODUCTION_INGRESS;
   resetLifecycleTestDatabase();
   fake.state.users.add(userId);
   fake.state.accounts.set(subject, userId);
@@ -524,6 +526,115 @@ function withRefreshToken(route: typeof refreshRoute | typeof logoutRoute, refre
 function ratePolicies() {
   return Array.from(fake.state.buckets.values(), ({ policy }) => policy).sort();
 }
+
+const pilotOwner = "caaaaaaaaaaaaaaaaaaaaaaaa";
+
+function enableProductionPilot() {
+  process.env.VERCEL_ENV = "production";
+  process.env.MOBILE_AUTH_PRODUCTION_INGRESS = "vercel";
+  process.env.MOBILE_PILOT_OWNER_USER_ID = pilotOwner;
+  process.env.GOOGLE_CLIENT_ID = "100000000003-existing-web.apps.googleusercontent.com";
+  fake.state.users.add(pilotOwner);
+}
+
+function pilotRequest(body?: object, headers?: HeadersInit, origin = "https://www.cashcontour.com") {
+  const requestHeaders = new Headers(headers);
+  if (!requestHeaders.has("x-vercel-forwarded-for")) requestHeaders.set("x-vercel-forwarded-for", "192.0.2.10");
+  if (body) requestHeaders.set("Content-Type", "application/json");
+  return new Request(origin + "/api/v1/test", {
+    method: body ? "POST" : "GET",
+    body: body && JSON.stringify(body),
+    headers: requestHeaders,
+  });
+}
+
+test("production requires the pilot account, verified ingress and separate Google and signing settings", async () => {
+  enableProductionPilot();
+  const env: Record<string, string | undefined> = process.env;
+  for (const [key, rejected] of [
+    ["MOBILE_PILOT_OWNER_USER_ID", undefined],
+    ["MOBILE_PILOT_OWNER_USER_ID", "all"],
+    ["MOBILE_AUTH_PRODUCTION_INGRESS", undefined],
+    ["MOBILE_AUTH_PRIVATE_PROXY_KEY", "a".repeat(64)],
+    ["GOOGLE_CLIENT_ID", undefined],
+    ["MOBILE_GOOGLE_AUDIENCE", undefined],
+    ["MOBILE_GOOGLE_AUDIENCE", process.env.GOOGLE_CLIENT_ID!],
+    ["MOBILE_GOOGLE_ALLOWED_PRESENTERS", undefined],
+    ["MOBILE_GOOGLE_ALLOWED_PRESENTERS", process.env.GOOGLE_CLIENT_ID!],
+    ["MOBILE_RATE_LIMIT_KEY_SECRET", undefined],
+    ["MOBILE_RATE_LIMIT_KEY_SECRET", "invalid"],
+    ["MOBILE_TRANSACTION_CURSOR_SECRET", undefined],
+    ["MOBILE_TRANSACTION_CURSOR_SECRET", "invalid"],
+    ["MOBILE_TRANSACTION_CURSOR_SECRET", process.env.MOBILE_RATE_LIMIT_KEY_SECRET!],
+    ["NEXTAUTH_SECRET", process.env.MOBILE_RATE_LIMIT_KEY_SECRET!],
+    ["NEXTAUTH_SECRET", process.env.MOBILE_TRANSACTION_CURSOR_SECRET!],
+    ["GOOGLE_CLIENT_SECRET", process.env.MOBILE_RATE_LIMIT_KEY_SECRET!],
+    ["GOOGLE_CLIENT_SECRET", process.env.MOBILE_TRANSACTION_CURSOR_SECRET!],
+    ["VERCEL_ENV", undefined],
+    ["VERCEL_ENV", "preview"],
+    ["VERCEL", undefined],
+    ["VERCEL", "0"],
+  ] as const) {
+    const previous = env[key];
+    if (rejected === undefined) delete env[key];
+    else env[key] = rejected;
+    await expectFailure(await challengeRoute.POST(pilotRequest({})), 503, "TEMPORARILY_UNAVAILABLE");
+    if (previous === undefined) delete env[key];
+    else env[key] = previous;
+  }
+  await expectFailure(await challengeRoute.POST(pilotRequest({}, {}, "https://alias.vercel.app")), 503, "TEMPORARILY_UNAVAILABLE");
+  await expectFailure(await challengeRoute.POST(pilotRequest({}, { "x-vercel-forwarded-for": "bad" })), 503, "TEMPORARILY_UNAVAILABLE");
+  await expectFailure(await challengeRoute.POST(pilotRequest({}, { Authorization: "opaque" })), 400, "INVALID_REQUEST");
+  assert.equal(fake.poolCalls, 0);
+  assert.equal((await challengeRoute.POST(pilotRequest({}))).status, 200);
+});
+
+test("production approves the existing owner for exchange, read and refresh and denies another linked account", async () => {
+  enableProductionPilot();
+  const { accessToken, refreshToken } = sessionFixture();
+  const denied = challengeFixture();
+  await expectFailure(await exchangeRoute.POST(pilotRequest({ challengeId: denied, idToken: googleToken() })), 403, "WEB_ACCOUNT_REQUIRED");
+  assert.equal(fake.state.sessions.size, 1);
+  assert.ok(fake.state.challenges.get(denied)?.consumedAt);
+
+  const { GET } = await import("@/app/api/v1/me/route");
+  const transactionRoute = await import("@/app/api/v1/transactions/route");
+  const authorization = { Authorization: "Bearer " + accessToken };
+  await expectFailure(await GET(pilotRequest(undefined, authorization)), 401, "UNAUTHENTICATED");
+  await expectFailure(await refreshRoute.POST(pilotRequest({ refreshToken })), 401, "UNAUTHENTICATED");
+  await expectFailure(await transactionRoute.POST(pilotRequest(expenseBody, {
+    ...authorization, "Idempotency-Key": expenseKey,
+  })), 401, "UNAUTHENTICATED");
+  assert.equal(fake.trace.includes("finance.receipt.read"), false);
+  assert.equal(accountLookup.mock.callCount(), 0);
+
+  fake.state.accounts.set(subject, pilotOwner);
+  const tokens = await readTokens(await exchangeRoute.POST(pilotRequest({
+    challengeId: challengeFixture(), idToken: googleToken(),
+  })));
+  const header = "Bearer " + tokens.accessToken;
+  const result = await requireMobileBearer(pilotRequest(undefined, { Authorization: header }));
+  assert.equal(result.status, "authenticated");
+  if (result.status === "authenticated") assert.equal(result.identity.userId, pilotOwner);
+  const ambiguous = await requireMobileBearer(pilotRequest(undefined, { Authorization: header + ", " + header }));
+  assert.equal(ambiguous.status, "rejected");
+  if (ambiguous.status === "rejected") await expectFailure(ambiguous.response, 401, "UNAUTHENTICATED");
+  await readTokens(await refreshRoute.POST(pilotRequest({ refreshToken: tokens.refreshToken })));
+});
+
+test("the production origin cannot be served by an unrestricted preview or incomplete Vercel environment", async () => {
+  const { accessToken } = sessionFixture();
+  const headers = { Authorization: "Bearer " + accessToken };
+  for (const environment of ["preview", undefined]) {
+    if (environment === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = environment;
+    const result = await requireMobileBearer(pilotRequest(undefined, headers));
+    assert.ok(result.status === "rejected");
+    await expectFailure(result.response, 503, "TEMPORARILY_UNAVAILABLE");
+    await expectFailure(await challengeRoute.POST(pilotRequest({})), 503, "TEMPORARILY_UNAVAILABLE");
+  }
+  assert.equal(fake.poolCalls, 0);
+});
 
 async function readTokens(response: Response) {
   assert.equal(response.status, 200);

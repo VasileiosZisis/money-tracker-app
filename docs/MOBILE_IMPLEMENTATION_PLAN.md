@@ -815,6 +815,17 @@ preferences. Finish these integration prerequisites before exercising the app:
   idempotency receipts. A Vercel rollback does not roll back schema changes.
   [Repository deployment guide](DEPLOYMENT.md)
 
+## Owner-only Android production pilot
+
+The signed Android internal MVP at `fa4c6c6` passed account access, financial
+reads and one native expense appearing in the isolated web app. Use that
+evidence for the existing Google integration and database semantics. Verify
+the production-shaped access policy, deployment ingress, standalone APK and
+Zod validation changes as the new release inputs. The
+[production rollout](DEPLOYMENT.md#android-owner-only-production-pilot)
+stages code with mobile access disabled, applies the three additive migrations
+in order, verifies web health and requires separate owner-only activation.
+
 ## Open Decisions And Verification Gates
 
 | Gate | Recommendation and evidence required |

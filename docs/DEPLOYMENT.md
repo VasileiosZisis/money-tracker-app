@@ -126,14 +126,14 @@ reads the request body. This web release included no mobile migrations or
 mobile API activation. The [roadmap](ROADMAP.md#prioritized-maintenance) tracks
 the remaining Zod advisory.
 
-- Zod 3 validates request arrays in the public demo, account category actions,
-  and CSV confirmation. Large arrays can increase validation memory use. The CSV
-  endpoint requires a signed-in, fully set-up account. The default 1 MB Next.js
-  Server Action limit and 4.5 MB Vercel Function limit cap request bytes. The
-  published Zod fix requires a major-version migration.
-  [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) ·
-  [Next.js Server Action limit](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions) ·
-  [Vercel Function limits](https://vercel.com/docs/functions/limitations)
+- The owner-pilot candidate upgrades request validation to Zod 4.6.7 and checks
+  collection sizes before walking their elements. The public demo keeps its
+  existing limits, category editing caps additions at 1,000 per save,
+  and CSV preview and confirmation cap each batch at 10,000 rows. The deployed
+  web release still uses the previous version until the candidate ships.
+  The shadcn CLI still resolves its own Zod 3 for build/development tooling.
+  [GitHub issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3) ·
+  [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
 - Prisma 7.10.1 pins the affected Effect version in `@prisma/config`. CashContour
   loads that package through Prisma CLI and build tooling using checked-in
   configuration. Web database operations use the generated client and PostgreSQL
@@ -144,6 +144,60 @@ the remaining Zod advisory.
   current dependency range.
   [Glob amplification advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) ·
   [Glob escaping advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+
+### Android owner-only production pilot
+
+The Android APK targets `https://www.cashcontour.com` and uses the existing
+production database and linked Google account. Keep the API disabled during
+staging and on shared Preview. See the [standalone APK profile](../mobile/README.md#standalone-android-owner-pilot)
+and [production API settings](MOBILE_AUTH_API.md#owner-only-production-configuration).
+
+1. Qualify the exact candidate on an isolated database and protected Vercel
+   deployment. Record the previously healthy Production deployment ID. With
+   production access separately approved, match the Neon project, branch,
+   database and direct migration role, inspect migration history and checksums,
+   and confirm the available restore window.
+2. With merge and deployment approval, stage the reviewed backend on Production
+   with `MOBILE_AUTH_API_ENABLED=false`. The build only generates the Prisma
+   client. All mobile DB-dependent handlers stop while disabled. Smoke-test
+   the disabled routes and verify existing web sign-in, setup and financial reads.
+3. With separate migration approval, run the locked Prisma `migrate deploy`
+   once with the explicit, verified `DATABASE_URL_UNPOOLED`. Only these pending
+   migrations are expected, in this order:
+   - `20261126120000_add_mobile_session_foundation` creates challenge, session
+     and refresh tables, with a foreign key to `User`.
+   - `20261126130000_add_mobile_rate_limits` creates the bucket and capacity
+     tables and sets the singleton counter to zero.
+   - `20261203120000_add_mobile_write_receipts` creates durable per-user
+     receipts and adds a foreign key to `User`. Receipts survive deletion of the
+     recorded transaction.
+
+   Each migration has its own transaction and builds indexes on its new
+   tables. The foreign keys can briefly take locks on `User`; use a quiet
+   window and an operator-approved lock and statement budget. Verify status,
+   the mobile constraints and the empty capacity baseline. If a migration
+   fails, stop and inspect status, locks and the exact migration record.
+   Earlier transactions may already have committed. Verify catalog state before
+   any reviewed `migrate resolve` or retry.
+4. Verify web sign-in and financial reads again, including existing transaction
+   history and settings. Confirm mobile routes still return their disabled
+   response. Confirm trusted ingress, diagnostics, connection headroom,
+   working cleanup and emergency path blocking before asking for activation.
+5. After separate activation approval, configure only the Production
+   variables for the existing verified owner ID and deploy the reviewed commit
+   with the flag enabled. Install the private signed APK. Check existing
+   account preferences and balances, record one real expense chosen by the
+   owner, verify exactly one matching entry in a fresh web view, then verify
+   cold session restore and device logout.
+
+For an incident, apply the rehearsed Vercel Firewall deny rule for the exact
+`/api/v1` path and its descendants across project origins. Roll the Production
+alias back to the known healthy disabled deployment, then reset the environment
+flag and verify the denial and web health. Vercel variable edits affect new
+deployments. An app rollback leaves the additive schema and financial rows in
+place. Retain all write receipts, including closed keys, so a replay cannot
+duplicate a saved expense after re-enablement. Revoke affected mobile sessions
+before reopening after a credential incident.
 
 ## Public metadata and indexing
 

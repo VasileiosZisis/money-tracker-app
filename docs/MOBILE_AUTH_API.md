@@ -166,6 +166,39 @@ operational diagnostics to route, request ID, safe category, timing and
 aggregate counts. Vercel can record request paths, so clients must never
 send credentials in URLs. [Vercel runtime logs](https://vercel.com/docs/logs/runtime)
 
+## Owner-only production configuration
+
+Scope every setting to Production. On the canonical HTTPS origin
+`https://www.cashcontour.com`, the API requires `VERCEL=1`,
+`VERCEL_ENV=production` and an unambiguous platform-owned
+`x-vercel-forwarded-for`. Set `MOBILE_AUTH_PRODUCTION_INGRESS=vercel` only
+after a protected test on the intended ingress. Keep the private tailnet key
+unset. Require duplicate Authorization field lines to be refused at ingress
+or preserved so the bearer guard rejects them. A single valid-looking value
+after normalization is insufficient evidence. If direct ingress cannot
+provide this guarantee, keep the production API disabled until an approved
+boundary does. Auth POST routes take credentials in JSON and reject an
+Authorization header on the production origin.
+
+| Production setting | Value or preflight |
+| --- | --- |
+| `MOBILE_AUTH_API_ENABLED` | `false` until deliberately enabled in a new deployment. |
+| `MOBILE_PILOT_OWNER_USER_ID` | One internal `User.id`, verified through its existing linked Google account and completed setup. Resolve it privately. Exchange, bearer access and refresh verify the same ID. Removing or changing the ID denies previously issued credentials for the removed owner on the new deployment. |
+| `MOBILE_GOOGLE_AUDIENCE` and `MOBILE_GOOGLE_ALLOWED_PRESENTERS` | Dedicated mobile Web client and explicit permitted presenter IDs for the registered Android signer. Validate the existing `sub` link, signed nonce, audience and any presenter claim. Web OAuth keeps its current client and secret. |
+| `MOBILE_RATE_LIMIT_KEY_SECRET` and `MOBILE_TRANSACTION_CURSOR_SECRET` | Separate random 32-byte canonical base64url values, separate from web secrets. Keep both stable across app deployments. Rotate the limiter key using the [drain protocol](MOBILE_RATE_LIMITS.md#trusted-source-and-bucket-keys). Cursor rotation makes existing cursors invalid and clients restart from page one. |
+| `DATABASE_URL` | Verified TLS to the existing production Neon transaction pooler. Retain the mobile pool cap of two connections per instance, 1.5-second acquire timeout and ten-second idle timeout. Verify headroom across concurrent warm Vercel instances including existing web Prisma connections and operational connections. Keep the direct migration URL outside the request runtime. |
+
+Use the existing application [rate policies](MOBILE_RATE_LIMITS.md#pilot-policies)
+and verify Vercel admission and a path-scoped emergency deny before opening
+mobile access. Keep runtime traces, WAF logs and log drains free of request
+credentials and bodies, database parameters, Google claims and financial
+responses. Use route, status, elapsed time, random request ID and aggregate
+counts for diagnostics. Review expired-record cleanup on the isolated target
+and arrange a private, single-instance schedule independent of a developer's
+computer. Reuse the bounded cleanup services below. A daily-only scheduler
+does not meet the one-minute pilot maintenance target. Keep the API closed
+until the maintenance executor, its access and its missed-run alert are verified.
+
 ## Pilot maintenance and enablement
 
 Propose one scheduled invocation per minute on a separately approved

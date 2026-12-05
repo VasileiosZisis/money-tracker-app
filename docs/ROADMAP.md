@@ -17,8 +17,9 @@ The signed Android Google proof and the direct PostgreSQL mobile migration
 and session checks are complete. The independent web remediation shipped and
 is integrated into `mobile-dev`. The signed Android account flow passed in
 an isolated environment, including Google sign-in, `GET /api/v1/me`, browser
-setup, session restoration, and device logout. The next implementation
-milestone is shared financial reads. See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
+setup, session restoration, and device logout. Shared financial reads and
+native expense creation passed on the signed Android internal MVP. The current
+step is a [controlled production pilot for the owner](DEPLOYMENT.md#android-owner-only-production-pilot).
 
 Physical signed iOS verification is deferred until a test iPhone and Apple
 Developer Program access are available. It remains required before an iOS
@@ -27,14 +28,11 @@ the shared app.
 
 ## Prioritized maintenance
 
-- **High priority, Zod availability advisory.** The current Zod `3.25.76` is
-  affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
-  Plan a separate migration to Zod `4.6.6` or newer and verify the validation
-  contracts for the public demo, CSV, category and mobile auth inputs. Keep
-  the existing request limits and track the
-  [deployment exposure](DEPLOYMENT.md#web-dependency-advisory-exposure)
-  until the patch is released. This maintenance runs alongside Android
-  account integration.
+- **High priority, Zod availability advisory.** The owner-pilot candidate
+  updates application validation to Zod 4.6.7 and adds collection limits.
+  Track [issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3)
+  until the web patch is released. Follow the remaining shadcn CLI exposure
+  separately. [Deployment exposure](DEPLOYMENT.md#web-dependency-advisory-exposure)
 
 ## Authentication Roadmap
 

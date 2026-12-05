@@ -1,3 +1,5 @@
+import { importRowLimitMessage, maxImportRows } from "./shared";
+
 export type ParsedCsvRecord = {
   rowNumber: number;
   values: string[];
@@ -23,10 +25,10 @@ export function parseCsvText(text: string) {
 
   const pushRow = () => {
     pushValue();
-    records.push({
-      rowNumber,
-      values: currentRow,
-    });
+    if (!isBlankRecord(currentRow)) {
+      if (records.length === maxImportRows + 1) throw new Error(importRowLimitMessage);
+      records.push({ rowNumber, values: currentRow });
+    }
     currentRow = [];
     rowNumber += 1;
   };
@@ -84,13 +86,11 @@ export function parseCsvText(text: string) {
     pushRow();
   }
 
-  const nonBlankRecords = records.filter((record) => !isBlankRecord(record.values));
-
-  if (nonBlankRecords.length === 0) {
+  if (records.length === 0) {
     throw new Error("CSV is empty.");
   }
 
-  const [headerRecord, ...dataRecords] = nonBlankRecords;
+  const [headerRecord, ...dataRecords] = records;
 
   return {
     headers: headerRecord.values,

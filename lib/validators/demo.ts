@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { DEMO_DATE, DEMO_INSTANT, DEMO_MONTH, DEMO_START_MONTH, demoCategories, demoTemplates } from "@/lib/demo/fixtures";
 import { localDateSchema, transactionInputSchema } from "./transaction";
+import { limitArraySize } from "./collection-size";
 
 const id = z.string().cuid().max(80);
 export const demoAmountSchema = z.string().max(15).regex(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/, "Enter a positive amount with up to 12 whole digits and 2 decimals.")
@@ -33,8 +34,9 @@ const occurrence = z.object({
 }).strict();
 
 export const demoSnapshotSchema = z.object({
-  version: z.literal(1), transactions: z.array(transaction).max(500, "Demo limit reached: reset the demo to start again."),
-  occurrences: z.array(occurrence).max(demoTemplates.length * 25),
+  version: z.literal(1),
+  transactions: limitArraySize(500, "Demo limit reached: reset the demo to start again.").pipe(z.array(transaction)),
+  occurrences: limitArraySize(demoTemplates.length * 25, "Too many demo planned occurrences.").pipe(z.array(occurrence)),
 }).strict().superRefine((value, context) => {
   const transactions = new Map(value.transactions.map((item) => [item.id, item]));
   if (transactions.size !== value.transactions.length) context.addIssue({ code: "custom", message: "Duplicate demo transaction IDs." });

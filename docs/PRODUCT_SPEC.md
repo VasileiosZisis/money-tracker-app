@@ -445,6 +445,7 @@ exports and user-facing terminology use `subcategory`.
 Rules:
 
 - Invalid rows must be shown clearly.
+- The preview and confirmation accept up to 10,000 data rows per CSV batch.
 - Unknown categories can be mapped or created before confirmation.
 - Imported rows become normal transactions.
 - Import does not overwrite existing transactions.

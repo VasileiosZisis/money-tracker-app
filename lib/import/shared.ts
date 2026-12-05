@@ -1,3 +1,6 @@
+export const maxImportRows = 10_000;
+export const importRowLimitMessage = "Import up to 10,000 rows at a time. Split this CSV into smaller files.";
+
 export const importPreviewFieldNames = [
   "localDate",
   "type",

@@ -11,6 +11,7 @@ import {
   isMobileChallengeId,
 } from "./credentials";
 import { getMobileChallengeExpiry, getMobileCredentialExpiries, getMobileSessionDeadline, isMobileExpiryReached } from "./expiry";
+import { isMobileUserAllowed } from "./enablement";
 import { findMobileGoogleAccount } from "./google-account";
 import { maxMobileGoogleIdTokenLength, verifyMobileGoogleProof, type MobileGoogleVerification } from "./google-verification";
 import {
@@ -63,7 +64,7 @@ export type MobileRevocationResult =
   | MobileDatabaseFailure;
 
 type LockedChallenge = { nonceDigest: Uint8Array; expiresAt: Date; consumedAt: Date | null };
-type LockedSession = { id: string; absoluteExpiresAt: Date; revokedAt: Date | null };
+type LockedSession = { id: string; userId: string; absoluteExpiresAt: Date; revokedAt: Date | null };
 
 function createSessionCredentials(now: Date, deadline: Date) {
   const expiries = getMobileCredentialExpiries(now, deadline);
@@ -140,7 +141,8 @@ export async function exchangeMobileGoogleProof({
 
     const account = await findMobileGoogleAccount(proof, tx);
     if (account.status !== "linked" && account.status !== "account_not_linked") return account;
-    if (account.status === "linked") await pinGoogleAccount(tx, proof.subject, account.userId);
+    const allowed = account.status === "linked" && isMobileUserAllowed(account.userId);
+    if (allowed) await pinGoogleAccount(tx, proof.subject, account.userId);
 
     const now = await readMobileDatabaseTime(tx);
     if (isMobileExpiryReached(challenge.expiresAt, now) || now.getTime() >= proof.expiresAtMs) {
@@ -152,7 +154,7 @@ export async function exchangeMobileGoogleProof({
     if (!timingSafeEqual(challenge.nonceDigest, proofDigest)) return { status: "invalid_nonce" };
 
     requireSingleMobileWrite(await tx.query("consumeChallenge", [challengeId, now]));
-    if (account.status === "account_not_linked") return { status: "account_not_linked" };
+    if (!allowed) return { status: "account_not_linked" };
 
     const absoluteExpiresAt = getMobileSessionDeadline(now);
     const { tokens, accessTokenDigest, refreshTokenDigest } = createSessionCredentials(now, absoluteExpiresAt);
@@ -176,7 +178,7 @@ export async function authenticateMobileAccess(accessToken: unknown): Promise<Mo
     if (identity && (!isMobileDatabaseId(identity.userId) || !isMobileDatabaseId(identity.sessionId))) {
       throw new Error("Invalid mobile access identity");
     }
-    return identity
+    return identity && isMobileUserAllowed(identity.userId)
       ? { status: "authenticated", userId: identity.userId, sessionId: identity.sessionId }
       : { status: "invalid_credential" };
   });
@@ -184,7 +186,7 @@ export async function authenticateMobileAccess(accessToken: unknown): Promise<Mo
 
 async function lockMobileSession(tx: MobileTransaction, sessionId: string) {
   const session = optionalMobileRow((await tx.query<LockedSession>("lockSession", [sessionId])).rows);
-  if (session && (session.id !== sessionId || !isMobileDatabaseDate(session.absoluteExpiresAt) ||
+  if (session && (session.id !== sessionId || !isMobileDatabaseId(session.userId) || !isMobileDatabaseDate(session.absoluteExpiresAt) ||
     (session.revokedAt !== null && !isMobileDatabaseDate(session.revokedAt)))) {
     throw new Error("Invalid locked mobile session");
   }
@@ -224,7 +226,7 @@ export async function rotateMobileRefresh(refreshToken: unknown): Promise<Mobile
 
   return runMobileTransaction<MobileRefreshResult>(async (tx) => {
     const locked = await lockSessionForRefreshDigest(tx, tokenDigest);
-    if (!locked) return { status: "invalid_credential" };
+    if (!locked || !isMobileUserAllowed(locked.session.userId)) return { status: "invalid_credential" };
 
     const { session, credential } = locked;
     const now = await readMobileDatabaseTime(tx);
@@ -261,7 +263,7 @@ export async function logoutMobileSession(refreshToken: unknown): Promise<Mobile
 
   return runMobileTransaction<MobileLogoutResult>(async (tx) => {
     const locked = await lockSessionForRefreshDigest(tx, tokenDigest);
-    if (!locked) return { status: "logged_out" };
+    if (!locked || !isMobileUserAllowed(locked.session.userId)) return { status: "logged_out" };
 
     const now = await readMobileDatabaseTime(tx);
     if (isLiveSession(locked.session, now)) await markMobileSessionRevoked(tx, locked.session.id, now);

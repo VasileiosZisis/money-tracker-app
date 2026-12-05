@@ -174,6 +174,30 @@ compare its decrypted bytes with the original in memory before removing the
 original. Any removal requires explicit approval.
 [7-Zip encryption](https://www.7-zip.org/7z.html)
 
+## Standalone Android owner pilot
+
+The `android-owner-pilot` EAS profile makes a signed internal APK for
+`com.cashcontour`. The distinct app identity keeps its session storage
+separate from `com.cashcontour.dev`. The release bundle uses
+`https://www.cashcontour.com`, omits the development proof configuration and
+disables over-the-air updates. The app runs with its bundled JavaScript.
+
+Use the linked EAS project and the remote signing credential for the exact
+Android package. Register the actual signing certificate SHA-1 and package
+as a new Android Google OAuth client. Configure its dedicated Web client ID
+as `EXPO_PUBLIC_ANDROID_PILOT_WEB_CLIENT_ID` for the build. The APK contains
+only the public client ID. Use the same Web audience and registered
+presenter IDs on the production API. Keep the existing web callback and client
+intact.
+
+Run the [archive inspection](#inspect-the-eas-upload-archive) with the
+`android-owner-pilot` profile and these exact inputs, then build Android
+using that profile. Require authenticated EAS internal artifact access and
+verify the APK signature, package, embedded origin and version before private
+handoff. Check cold launch with Metro and Tailscale disconnected. Follow the
+[rollout procedure](../docs/DEPLOYMENT.md#android-owner-only-production-pilot)
+for the separately approved real-account exercise.
+
 ## Native Google sign-in proof
 
 The proof pins `react-native-nitro-google-signin@2.3.1` and its native peer

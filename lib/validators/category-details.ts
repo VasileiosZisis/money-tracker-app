@@ -9,6 +9,14 @@ import {
   subcategoryIdSchema,
   subcategoryNameSchema,
 } from "@/lib/validators/subcategory";
+import { limitArraySize } from "./collection-size";
+
+// The editor submits all existing rows. Keep retained/deleted caps above the
+// counts of valid entries that fit the existing 1 MiB server action body limit.
+const retainedLimit = limitArraySize(40_000, "Too many retained subcategories.");
+const deletedLimit = limitArraySize(40_000, "Too many deleted subcategories.");
+export const maxNewSubcategoriesPerEdit = 1_000;
+const newLimit = limitArraySize(maxNewSubcategoriesPerEdit, "You can add up to 1,000 subcategories at once.");
 
 const existingSubcategorySchema = z.object({
   id: subcategoryIdSchema,
@@ -24,9 +32,9 @@ export const updateCategoryDetailsSchema = z
   .object({
     id: categoryIdSchema,
     name: categoryNameSchema,
-    existingSubcategories: z.array(existingSubcategorySchema),
-    newSubcategoryNames: newSubcategoryNamesSchema,
-    deletedSubcategoryIds: z.array(subcategoryIdSchema),
+    existingSubcategories: retainedLimit.pipe(z.array(existingSubcategorySchema)),
+    newSubcategoryNames: newLimit.pipe(newSubcategoryNamesSchema),
+    deletedSubcategoryIds: deletedLimit.pipe(z.array(subcategoryIdSchema)),
   })
   .superRefine((input, context) => {
     const retainedIds = new Set<string>();

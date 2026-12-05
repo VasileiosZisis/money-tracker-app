@@ -49,8 +49,7 @@ export const plannedBillInputSchema = z.object({
   categoryId: categoryIdSchema,
   subcategoryId: optionalSubcategoryIdSchema,
   isActive: z.boolean({
-    required_error: "Active status is required.",
-    invalid_type_error: "Active status must be a boolean.",
+    error: ({ input }) => input === undefined ? "Active status is required." : "Active status must be a boolean.",
   }),
 });
 
@@ -61,8 +60,7 @@ export const updatePlannedBillSchema = plannedBillInputSchema.extend({
 export const togglePlannedBillActiveSchema = z.object({
   id: plannedBillIdSchema,
   isActive: z.boolean({
-    required_error: "Active status is required.",
-    invalid_type_error: "Active status must be a boolean.",
+    error: ({ input }) => input === undefined ? "Active status is required." : "Active status must be a boolean.",
   }),
 });
 

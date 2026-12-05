@@ -4,6 +4,7 @@ import {
   buildClassificationNameLookupKey,
   normalizeClassificationName,
 } from "@/lib/categories/name-normalization";
+import { limitArraySize } from "./collection-size";
 
 export const categoryTypeSchema = z.enum(["INCOME", "EXPENSE"]);
 
@@ -31,7 +32,7 @@ const initialSubcategoryNameSchema = z
       .max(50, "Subcategory name must be between 1 and 50 characters."),
   );
 
-const initialSubcategoryNamesSchema = z.preprocess(
+const initialSubcategoryNamesSchema = limitArraySize(100, "Too many subcategory fields.").pipe(z.preprocess(
   (value) =>
     Array.isArray(value)
       ? value.filter(
@@ -58,7 +59,7 @@ const initialSubcategoryNamesSchema = z.preprocess(
         seenNames.add(lookupKey);
       });
     }),
-);
+));
 
 export const createCategorySchema = z.object({
   name: categoryNameSchema,

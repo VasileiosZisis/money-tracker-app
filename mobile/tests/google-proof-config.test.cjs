@@ -9,6 +9,8 @@ const variable = {
   ios: "EXPO_PUBLIC_GOOGLE_PROOF_IOS_CLIENT_ID",
   verifier: "EXPO_PUBLIC_GOOGLE_PROOF_VERIFIER_ORIGIN",
   account: "EXPO_PUBLIC_ANDROID_ACCOUNT_ORIGIN",
+  pilot: "CASHCONTOUR_ANDROID_OWNER_PILOT",
+  pilotWeb: "EXPO_PUBLIC_ANDROID_PILOT_WEB_CLIENT_ID",
 };
 const webClientId = "12345-web.apps.googleusercontent.com";
 const iosClientId = "12345-ios.apps.googleusercontent.com";
@@ -113,6 +115,31 @@ test("the native account flow only accepts a private HTTPS tailnet origin", () =
     "https://pilot.example.ts.net:9999", "https://pilot.example.ts.net/setup", "http://pilot.example.ts.net"]) {
     assert.equal(resolveConfig({ ...base, account }).extra.mobileAccount.origin, null);
   }
+});
+
+test("the Android owner pilot has its own app identity and uses only the canonical API", () => {
+  const profile = require("../eas.json").build["android-owner-pilot"];
+  assert.equal(profile.distribution, "internal");
+  assert.equal(profile.android.buildType, "apk");
+  assert.equal(profile.developmentClient, false);
+  assert.equal(profile.credentialsSource, "remote");
+  assert.equal(profile.environment, "production");
+  assert.throws(() => resolveConfig({ pilot: "true", web: webClientId }), /dedicated Google Web client ID/);
+  const webAudience = "12345-owner.apps.googleusercontent.com";
+  const config = resolveConfig({
+    pilot: profile.env.CASHCONTOUR_ANDROID_OWNER_PILOT, pilotWeb: webAudience,
+    web: webClientId, ios: iosClientId, account: "https://pilot.example.ts.net", verifier: testOrigin,
+  });
+  assert.equal(config.android.package, "com.cashcontour");
+  assert.equal(config.scheme, "cashcontour");
+  assert.deepEqual(config.platforms, ["android"]);
+  assert.equal(config.updates.enabled, false);
+  assert.deepEqual(config.plugins, basePlugins);
+  assert.equal(config.extra.googleProof, undefined);
+  assert.deepEqual(config.extra.mobileAccount, {
+    webClientId: webAudience, iosClientId: null, origin: "https://www.cashcontour.com",
+  });
+  assert.equal(resolveConfig({ pilotWeb: webAudience }).extra.mobileAccount.origin, null);
 });
 
 test("the Expo Android config disables the default network recovery before React launches", () => {

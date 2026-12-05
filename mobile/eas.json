@@ -11,6 +11,17 @@
       "env": {
         "EX_DEV_CLIENT_NETWORK_INSPECTOR": "false"
       }
+    },
+    "android-owner-pilot": {
+      "developmentClient": false,
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "environment": "production",
+      "android": { "buildType": "apk" },
+      "env": {
+        "CASHCONTOUR_ANDROID_OWNER_PILOT": "true",
+        "EX_DEV_CLIENT_NETWORK_INSPECTOR": "false"
+      }
     }
   }
 }
