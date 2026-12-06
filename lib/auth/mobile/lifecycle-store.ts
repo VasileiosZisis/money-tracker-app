@@ -8,8 +8,9 @@ export type MobileDatabaseFailure = { status: "database_unavailable" };
 
 export async function runMobileTransaction<T>(
   transition: (tx: MobileTransaction) => Promise<T>,
+  purpose?: "maintenance",
 ): Promise<T | MobileDatabaseFailure> {
-  const result = await executeMobileDatabaseTransaction(transition);
+  const result = await executeMobileDatabaseTransaction(transition, purpose);
   return result.status === "committed" ? result.value : { status: "database_unavailable" };
 }
 

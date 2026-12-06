@@ -36,6 +36,7 @@ export const fake = {
   zeroAt: "",
   inTransaction: false,
   poolCalls: 0,
+  poolPurposes: [] as ("maintenance" | undefined)[],
   onStep: undefined as ((step: string, state: MemoryDatabase) => void) | undefined,
 };
 
@@ -51,7 +52,7 @@ function emptyDatabase(): MemoryDatabase {
 export function resetLifecycleTestDatabase() {
   Object.assign(fake, {
     state: emptyDatabase(), now: initialTime, trace: [], sql: [], failAt: "", zeroAt: "", inTransaction: false,
-    poolCalls: 0, onStep: undefined,
+    poolCalls: 0, poolPurposes: [], onStep: undefined,
   });
 }
 
@@ -363,7 +364,8 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
   },
 });
 
-export function executeMobileDatabaseTransaction<T>(transition: (tx: MobileTransaction) => Promise<T>) {
+export function executeMobileDatabaseTransaction<T>(transition: (tx: MobileTransaction) => Promise<T>, purpose?: "maintenance") {
   fake.poolCalls++;
+  fake.poolPurposes.push(purpose);
   return execute(transition);
 }

@@ -207,11 +207,11 @@ export async function admitMobileRefreshSession(
   return admitInTransaction(tx, admission.identity, admission.challengeId);
 }
 
-export function cleanupExpiredMobileRateLimits(): Promise<MobileRateLimitCleanupResult> {
+export function cleanupExpiredMobileRateLimits(purpose?: "maintenance"): Promise<MobileRateLimitCleanupResult> {
   return runMobileTransaction<MobileRateLimitCleanupResult>(async (tx) => {
     const capacity = await lockCapacity(tx);
     const now = await readMobileDatabaseTime(tx);
     const bucketsDeleted = await cleanExpiredBuckets(tx, capacity, now);
     return { status: "cleaned", bucketsDeleted, bucketsStored: capacity - bucketsDeleted };
-  });
+  }, purpose);
 }

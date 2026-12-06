@@ -566,6 +566,7 @@ test("the hourly runner is production-only, needs its own credential and reports
   assert.equal(success.status, 204);
   assert.equal(success.headers.get("cache-control"), "no-store");
   assert.deepEqual(maintenancePings, [heartbeat]);
+  assert.deepEqual(fake.poolPurposes, ["maintenance", "maintenance"]);
   assert.deepEqual([...fake.state.challenges.keys()], [live]);
 
   for (let i = 0; i < 50; i++) seedChallenge({ expiresAt: expiry(0) });

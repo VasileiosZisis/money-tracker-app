@@ -6,7 +6,7 @@ import { decodeMobileSecret } from "@/lib/auth/mobile/credentials";
 import { cleanupExpiredMobileRateLimits, mobileRateLimitCleanupBatchSize } from "@/lib/auth/mobile/rate-limit";
 
 export const runtime = "nodejs";
-export const maxDuration = 24;
+export const maxDuration = 36;
 
 function reply(status: number): Response {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
@@ -35,8 +35,8 @@ export async function POST(request: Request): Promise<Response> {
   )?.[1];
   if (!heartbeat) return reply(503);
 
-  const auth = await cleanupExpiredMobileAuthRecords();
-  const limiter = await cleanupExpiredMobileRateLimits();
+  const auth = await cleanupExpiredMobileAuthRecords("maintenance");
+  const limiter = await cleanupExpiredMobileRateLimits("maintenance");
   const databaseOk = auth.status === "cleaned" && limiter.status === "cleaned";
   const capacityPressure = databaseOk && (
     auth.challengesDeleted === mobileAuthCleanupLimits.challenges ||

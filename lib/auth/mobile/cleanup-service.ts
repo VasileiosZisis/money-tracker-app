@@ -44,7 +44,7 @@ export async function cleanExpiredMobileChallenges(tx: MobileTransaction): Promi
   return rowCount;
 }
 
-export function cleanupExpiredMobileAuthRecords(): Promise<MobileCleanupResult> {
+export function cleanupExpiredMobileAuthRecords(purpose?: "maintenance"): Promise<MobileCleanupResult> {
   return runMobileTransaction<MobileCleanupResult>(async (tx) => {
     const { sessions: sessionBatchSize, refreshHistory: refreshHistoryBatchSize } = mobileAuthCleanupLimits;
     const challengesDeleted = await cleanExpiredMobileChallenges(tx);
@@ -65,5 +65,5 @@ export function cleanupExpiredMobileAuthRecords(): Promise<MobileCleanupResult> 
 
     const challengesStored = await countStoredChallenges(tx);
     return { status: "cleaned", challengesDeleted, challengesStored, refreshCredentialsDeleted, sessionsDeleted };
-  });
+  }, purpose);
 }

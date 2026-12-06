@@ -106,6 +106,44 @@ function setup(start?: () => Promise<MobileLease>) {
   return { run, lease, clock, connectCalls: () => connectCalls };
 }
 
+test("the maintenance startup budget accepts a slow acquisition without extending request deadlines", async () => {
+  const normalClock = controlledClock();
+  const maintenanceClock = controlledClock();
+  const normalLease = new Lease();
+  const maintenanceLease = new Lease();
+  const normalConnection = deferred<MobileLease>();
+  const maintenanceConnection = deferred<MobileLease>();
+  const normal = createMobileTransactionExecutor(() => ({ connect: () => normalConnection.promise }), normalClock);
+  const maintenance = createMobileTransactionExecutor(
+    () => ({ connect: () => maintenanceConnection.promise }), maintenanceClock, 9_000,
+  );
+
+  const normalRun = normal(async () => assert.fail("interactive checkout exceeded budget"));
+  const maintenanceRun = maintenance(async (tx) => (await tx.query("clock")).rowCount);
+  await barrier();
+  normalClock.forward(2_000);
+  maintenanceClock.forward(6_000);
+  assert.deepEqual(await normalRun, { status: "failed", reason: "startup_timeout" });
+  normalConnection.resolve(normalLease);
+  maintenanceConnection.resolve(maintenanceLease);
+  assert.deepEqual(await maintenanceRun, { status: "committed", value: 1 });
+  assert.deepEqual(normalLease.dispositions, [true]);
+  assert.deepEqual(maintenanceLease.dispositions, [false]);
+
+  const lateLease = new Lease();
+  const lateConnection = deferred<MobileLease>();
+  const lateMaintenance = createMobileTransactionExecutor(
+    () => ({ connect: () => lateConnection.promise }), maintenanceClock, 9_000,
+  );
+  const lateRun = lateMaintenance(async () => assert.fail("maintenance checkout exceeded budget"));
+  await barrier();
+  maintenanceClock.forward(9_000);
+  assert.deepEqual(await lateRun, { status: "failed", reason: "startup_timeout" });
+  lateConnection.resolve(lateLease);
+  await barrier();
+  assert.deepEqual(lateLease.dispositions, [true]);
+});
+
 test("initializes before callback, executes sequential queries and waits for confirmed commit and release", async () => {
   const f = setup();
   const commit = deferred<DriverResult>();
@@ -443,5 +481,16 @@ test("URL configuration fails closed, pool construction is lazy and reusable, an
     connectionTimeoutMillis: 1_500, idleTimeoutMillis: 10_000,
   });
   pools[0].emit("error", new Error("fictional raw idle error"));
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await executeMobileDatabaseTransaction(async () => assert.fail("unexpected transaction"), "maintenance"), {
+      status: "failed", reason: "acquisition_failed",
+    });
+  }
+  assert.equal(pools.length, 2);
+  assert.deepEqual(pools[1].options, {
+    connectionString: url, ssl: { rejectUnauthorized: true }, max: 1,
+    connectionTimeoutMillis: 8_000, idleTimeoutMillis: 10_000,
+  });
+  pools[1].emit("error", new Error("fictional raw maintenance idle error"));
   assert.equal(log.mock.callCount() + warn.mock.callCount() + error.mock.callCount(), 0);
 });

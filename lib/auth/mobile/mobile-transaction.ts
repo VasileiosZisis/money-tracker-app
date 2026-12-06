@@ -64,7 +64,7 @@ function observedRejection<T>(promise: Promise<T>): Promise<T> {
   return promise;
 }
 
-export function createMobileTransactionExecutor(getPool: () => MobilePool, clock = monotonicClock) {
+export function createMobileTransactionExecutor(getPool: () => MobilePool, clock = monotonicClock, startupBudgetMs = startupMs) {
   let admitted = 0;
 
   return function execute<T>(
@@ -75,7 +75,7 @@ export function createMobileTransactionExecutor(getPool: () => MobilePool, clock
 
     return new Promise((resolve) => {
       const startedAt = clock.now();
-      const startupDeadline = startedAt + startupMs;
+      const startupDeadline = startedAt + startupBudgetMs;
       const overallDeadline = startupDeadline + executionMs + cleanupMs;
       const state: { phase: Phase } = { phase: "acquiring" };
       let deadline = startupDeadline;

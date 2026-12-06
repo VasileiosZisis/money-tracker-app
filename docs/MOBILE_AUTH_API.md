@@ -202,7 +202,10 @@ Vercel Schedules runs `mobile-auth-maintenance` hourly at minute 17 UTC
 with the Hobby delivery window. The schedule calls a Production-only
 `POST /api/internal/mobile-maintenance` using a dedicated 32-byte random
 base64url `CRON_SECRET`. This credential authorizes only this operation and
-never leaves Vercel. The runner uses the existing server-side mobile pool.
+never leaves Vercel. The runner uses the existing verified-TLS pooler and
+transaction executor through a distinct single-connection pool. Its eight-second
+connection and nine-second transaction startup budgets allow Neon to wake from
+idle. Interactive mobile requests retain their shorter deadlines.
 Preview schedules start inactive, and the route refuses Preview calls before
 connecting to PostgreSQL. GitHub Actions would add a second runtime and
 authorization path, minute usage, and scheduling delays on the default branch.
@@ -245,13 +248,13 @@ the existing schedule and database usage before reopening. [Healthchecks documen
 
 Budget 744 invocations in a 31-day month before manual runs, against Vercel's
 5,000-run Hobby schedule allowance. Budget two seconds of active CPU per
-invocation, about 0.42 CPU-hours monthly. The 24-second wall-clock limit covers
+invocation, about 0.42 CPU-hours monthly. The 36-second wall-clock limit covers
 the two transaction time budgets and the heartbeat. At five minutes of Neon
 idle time and 0.25 CU, budgeting six minutes per run adds about 18.6 CU-hours
 per 31 days. Recheck measured use together
 with the web and shared infrastructure before activation and after the first
-pilot day. Confirm the production schedule, one successful manual run, the
-missed-run alert, diagnostic redaction, and failed/duplicate run behavior while
+pilot day. Confirm the production schedule, a successful run after Neon has
+gone idle, the missed-run alert, diagnostic redaction, and failed/duplicate run behavior while
 the WAF block and mobile enable flag remain in place. [Neon Free limits](https://neon.com/blog/neon-free-plan-1-gb-per-project)
 
 ## Task 5E HTTP and transaction verification
