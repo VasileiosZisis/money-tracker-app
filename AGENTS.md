@@ -1,4 +1,4 @@
-# Money Tracker — Agent Instructions
+# CashContour — Agent Instructions
 
 Read this guide before making changes. It defines agent workflow and critical
 safeguards; detailed product behavior belongs in the canonical documents below.
@@ -12,9 +12,9 @@ Before making changes, read in this order:
 3. `docs/TECH_DECISIONS.md` — locked architecture, data rules, and implementation patterns.
 4. `docs/PRODUCT_SPEC.md` — current implemented product behavior and scope.
 5. `docs/ROADMAP.md` when selecting or discussing future product work.
-6. The relevant active plan under `docs/` when implementing selected feature work.
-   `docs/MOBILE_IMPLEMENTATION_PLAN.md` is active for the approved iOS and Android
-   milestone. Completed plans are kept under `docs/archive/`.
+6. [MOBILE_FEATURE_PARITY_PLAN.md](docs/MOBILE_FEATURE_PARITY_PLAN.md) for
+   selected native parity work. [MOBILE_IMPLEMENTATION_PLAN.md](docs/MOBILE_IMPLEMENTATION_PLAN.md)
+   preserves the completed Android MVP decisions and evidence at its original path.
 
 Use each document for its stated responsibility. If requirements conflict,
 critical safeguards and execution/review rules here win, followed by technical
@@ -34,12 +34,13 @@ changes; do not duplicate detailed formulas, field lists, or screen specs here.
 
 ## Current product and boundaries
 
-Money Tracker is a manual-first personal finance web app for recording actual
-transactions, understanding history, and making explainable spending decisions.
+CashContour is a manual-first personal finance app with a full web workspace
+and an owner-only native Android release. It records actual transactions, helps
+users understand history, and supports explainable spending decisions.
 Each personal account is isolated; “single-user” means no shared household or
 collaborative workspace, not a single global user in the database.
 
-The implemented baseline includes:
+The implemented web baseline includes:
 
 - Google OAuth, mandatory currency/time-zone setup, and protected app routes.
 - Transactions CRUD, category/subcategory management, and URL-backed filters.
@@ -50,6 +51,14 @@ The implemented baseline includes:
   and month-over-month change drivers.
 - Settings for account time zone, CSV import/export, and light/dark theme.
 
+The signed standalone Android app uses the existing Google-linked account and
+hands incomplete setup to the web. It supports secure persistent sessions and
+device logout, account preferences, actual Monthly Snapshot totals, filtered
+transaction history, and online expense creation with durable idempotency and
+interrupted-save reconciliation. The shared iOS client still requires signed
+physical verification before release. See the [production acceptance and
+hourly maintenance record](docs/DEPLOYMENT.md#android-owner-only-production-pilot).
+
 Preserve these behaviors while implementing the selected task. CSV is the
 implemented import baseline; optional Excel support is not an instruction to
 add it during unrelated work.
@@ -58,7 +67,7 @@ Do not implement without an explicit product decision: bank sync, multiple
 accounts/reconciliation, FX or multi-currency transactions, advanced recurrence,
 automatic/fuzzy matching, budgets/envelopes/rollovers, reserve or sinking funds,
 shared workspaces, billing/subscriptions/ads, AI categorization, AI forecasting,
-AI assistant features, background jobs or notification delivery, investments/net
+AI assistant features, product background jobs or notification delivery, investments/net
 worth, or subscription-cancellation workflows.
 Do not redesign the app shell, replace authentication, or refactor unrelated
 features as a side effect of a feature request.
@@ -67,8 +76,11 @@ features as a side effect of a feature request.
 
 - Keep the existing Next.js App Router, React, TypeScript, Tailwind, PostgreSQL,
   Prisma, and NextAuth stack. Google remains the only sign-in provider for the
-  current web app and the first mobile milestone. Follow the active plan for
+  web and native apps. Follow the active plan for
   selected mobile work and treat future providers as separate milestones.
+- Keep React Native, Expo Router, and TypeScript under `mobile/`, with its own
+  dependency lock and EAS profiles. Use the existing session and financial query
+  scope. Native calls versioned Next.js Route Handlers under `/api/v1/`.
 - Check `package.json` and the lockfile for package versions; do not assume the
   project uses the latest framework or library API.
 - Prefer project docs for product and architecture, installed Vercel Next.js
@@ -83,6 +95,11 @@ features as a side effect of a feature request.
 - Keep database access and financial/domain calculations server-side. Validate
   mutation inputs with Zod under `lib/validators/`; client validation and dirty
   state are UX affordances, never authorization or validation boundaries.
+- Reuse server-only financial operations and validation across the two
+  transports. Keep web actions and mobile handlers responsible for their own
+  authentication, setup, input validation, and response/error contracts. Use the
+  existing bounded mobile transaction executor for mobile database writes and
+  preserve durable receipt retention and recovery semantics.
 - Reuse centralized auth, date, domain, and route helpers. Prefer deterministic
   utilities over implicit behavior and preserve existing URL/filter contracts.
 - Session/preferences memoization is request-scoped only; never persist or share
@@ -100,9 +117,14 @@ features as a side effect of a feature request.
 - Protect all entry points on the server. Proxy/layout redirects do not replace
   authentication, setup enforcement, validation, and ownership checks at server
   actions and route handlers.
-- For the planned mobile API, derive identity from a verified mobile session
+- For the mobile API, derive identity from a verified bearer session
   linked to the same internal `User.id`. Apply setup, ownership, and validation
   checks in the API boundary and shared server operations.
+- Keep Production mobile access restricted to the approved owner unless
+  explicitly authorized to expand. Preserve ingress checks, credential-safe
+  diagnostics, rate limits, revocation, and bounded hourly maintenance. Keep
+  SecureStore credentials device-only and clear account-scoped financial caches
+  on sign-out, account change, or loss of completed setup.
 - Preserve NextAuth adapter authentication behavior; do not interpret application
   query-scoping rules as requiring an existing session before OAuth can create one.
 - `proxy.ts` protects app and setup routes. `app/(app)/layout.tsx` redirects users
@@ -196,11 +218,13 @@ Follow `docs/DESIGN_SYSTEM.md` for layout, interaction, and visual details.
 Reuse the shell and shared UI primitives; keep forms fast, responsive, and
 accessible, with actionable validation and appropriate empty states.
 
-Use CSS-variable theme tokens in `app/globals.css`, mapped through Tailwind,
+On web, use CSS-variable theme tokens in `app/globals.css`, mapped through Tailwind,
 with `.dark` overrides and the `dark` class on `<html>`. Do not hardcode new hex
 colors in components. Use Inter for UI text and JetBrains Mono for numeric
 emphasis. Preserve the compact combined Forecast remaining spend presentation
 without a reserved-bill/variable-spending breakdown beneath the metric.
+Use the corresponding native theme roles in `mobile/src/theme/` and preserve
+Inter, JetBrains Mono, semantic colors, and platform accessibility conventions.
 
 ## Code map
 
@@ -227,6 +251,10 @@ than creating parallel feature implementations.
 | Shared UI and feature components | `components/ui/`, `components/dashboard/`, `components/insights/`, `components/settings/`, `components/theme/` |
 | Theme configuration | `app/globals.css`, `tailwind.config.ts` |
 | Schema and migrations | `prisma/schema.prisma`, `prisma/migrations/` |
+| Native shell, account, and finance screens | `mobile/src/app/`, `mobile/src/components/`, `mobile/src/finance/`, `mobile/src/theme/` |
+| Native account sessions and secure storage | `mobile/src/auth/` |
+| Mobile API, server auth, transaction executor and shared operations | `app/api/v1/`, `lib/auth/mobile/`, `lib/server/` |
+| Scheduled mobile maintenance | `app/api/internal/mobile-maintenance/`, `vercel.json`, [deployment record](docs/DEPLOYMENT.md#android-owner-only-production-pilot) |
 | Independent reviewers | `.codex/agents/` |
 
 Import/export have no standalone user-facing pages; Settings hosts both workflows.
@@ -244,9 +272,14 @@ fallbacks to real-account authorization. See the synthetic demo boundary in
   in scope. Use existing tools and dependency locks, and reuse completed evidence.
   Rerun a check when the inputs or failure conditions changed or another concrete
   reason warrants it. Use connected services and supported permissions directly.
-- Keep database migrations, sensitive environment changes, significant spend,
-  destructive operations, pushes, deployments, and production or mobile API
-  activation under separate authorization. Request owner involvement for genuine
+- Develop native milestones on `mobile-dev`. Verified milestone commits and
+  fast-forward pushes to `mobile-dev` are authorized. Verify the exact Vercel
+  branch exclusion in [DEPLOYMENT.md](docs/DEPLOYMENT.md#deployment) and keep
+  production web and the installed Android APK operational and compatible.
+- Obtain explicit authorization for pushes to other branches, production changes
+  including merges, deployments and changes to mobile API activation, database
+  migrations, sensitive configuration changes, significant spend, and
+  destructive operations. Request owner involvement for genuine
   authentication, supported approvals, or release decisions. Stop or hand over
   long-running local processes when the verification using them ends.
 - Before every EAS cloud build, inspect a fresh EAS archive from the exact
@@ -284,6 +317,7 @@ Available review subagents:
 - `money_integrity` — financial math, Decimal usage, forecast semantics, planned-vs-actual behavior, dates/time zones, and category financial semantics
 - `data_isolation` — authentication, authorization, ownership checks, Prisma query scoping, IDOR/BOLA risks, and cross-user data access
 - `test_auditor` — important regression and edge-case test gaps without chasing coverage for its own sake
+- `mobile_ux` — native usability, accessibility, interaction, and design-system review
 
 ### When to use each subagent
 
@@ -311,6 +345,13 @@ Use `data_isolation` after changes that affect or could affect:
 - imports, exports, dashboard queries, Insights queries, balance adjustments, or any user-owned data
 
 Use `test_auditor` after non-trivial behavior changes, bug fixes, domain-logic changes, security-sensitive changes, or changes where a regression could be subtle or expensive.
+
+Use `mobile_ux` after substantial native changes to the shell or navigation,
+new screens, shared components, layouts or interactions, financial charts,
+accessibility-sensitive workflows, transaction entry or other important forms,
+theme or typography, or loading, error, and recovery states. Provide rendered
+evidence when available and record whether findings were verified on screen or
+based on source. Select reviewers by impact on each change.
 
 Do not spawn review subagents for trivial changes such as comments, copy-only edits, formatting, or isolated visual tweaks unless the change touches one of the domains above.
 

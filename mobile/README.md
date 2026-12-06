@@ -1,17 +1,15 @@
 # CashContour mobile development app
 
-This iOS and Android app opens a branded welcome screen in the device's light or
-dark appearance. The welcome screen runs without a backend or local environment
-variables. A signed development build configured for the private account pilot
-uses the native Google sign-in module to open an existing isolated CashContour
-account. It displays the currency, time zone and setup status from `GET /api/v1/me`.
-
-Android is the primary MVP development and verification platform for the
-shared React Native and Expo app. The standalone Android Google proof and the
-isolated account flow on a signed physical Android device are verified.
-The shared mobile authentication backend and financial APIs follow
-the Android verification schedule in the
-[mobile implementation plan](../docs/MOBILE_IMPLEMENTATION_PLAN.md#milestone-order).
+This React Native and Expo app supports iOS and Android. The standalone signed
+Android APK completed owner-only production acceptance, including Google
+sign-in, persistent sessions, actual Monthly Snapshot totals, transaction
+history, and expense creation with interrupted-save recovery. Physical signed
+iOS verification remains a release gate. The welcome screen runs without a
+backend or local environment variables. A signed development build can target
+the private, isolated account pilot.
+[Production acceptance](../docs/DEPLOYMENT.md#december-6-2026-acceptance) ·
+[Completed MVP](../docs/MOBILE_IMPLEMENTATION_PLAN.md#milestone-order) ·
+[Active native plan](../docs/MOBILE_FEATURE_PARITY_PLAN.md)
 
 ## Versions and layout
 

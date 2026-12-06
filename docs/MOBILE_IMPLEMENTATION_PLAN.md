@@ -1,7 +1,13 @@
 # CashContour Mobile Implementation Plan
 
-**Status** — Approved architecture and active implementation plan. Task 4A
-establishes the [native app foundation](../mobile/README.md). Task 4B prepares
+**Status** — Completed Android MVP and owner-only production pilot, accepted
+December 6, 2026. This is the technical reference for the original milestone.
+See the [production acceptance record](DEPLOYMENT.md#december-6-2026-acceptance)
+and the [active native feature-parity plan](MOBILE_FEATURE_PARITY_PLAN.md).
+
+## Implementation and verification record
+
+Task 4A establishes the [native app foundation](../mobile/README.md). Task 4B prepares
 the [Google sign-in device proof](../mobile/README.md#native-google-sign-in-proof).
 Task 4B.1 adds the [standalone proof verifier](../tools/google-proof-verifier/README.md).
 Task 4B.2 adds [local test-account enrollment](../tools/google-proof-verifier/README.md#enroll-a-test-account-on-windows).
@@ -48,9 +54,10 @@ into `mobile-dev`. The [isolated Android account pilot](MOBILE_AUTH_API.md#task-
 verified the Neon transaction pooler, private mobile API ingress, signed
 Android sign-in, web setup handoff, session restore, and sign-out.
 Tasks 5 and 7 add [shared financial reads](MOBILE_AUTH_API.md#financial-reads)
-and the native Dashboard and Transactions views. The mobile migrations remain
-unapplied to production and shared Preview, and the production mobile API
-stays disabled.
+and the native Dashboard and Transactions views. Task 6 and Task 8 complete
+durable expense creation and interrupted-save reconciliation. All three
+reviewed mobile migrations were applied to Production before the owner-only API
+was activated. Shared Preview remains outside that rollout.
 Signed physical iOS verification remains mandatory before iOS release.
 
 ## Architecture And Scope
@@ -83,12 +90,15 @@ locked safeguards live in the [Product Spec](PRODUCT_SPEC.md) and
    An existing CashContour user can sign in and see their real account profile,
    currency, time zone and setup status on an isolated non-production API.
    Complete this account flow before adding financial read and write screens.
-3. Deliver the shared app's dashboard, transactions, and expense flow and
-   verify the internal MVP on Android.
-4. When a physical iPhone and Apple Developer Program access are available,
+3. **Complete.** Deliver the shared app's dashboard, transactions, and expense
+   flow and verify the internal MVP on Android.
+4. **Future iOS release gate.** When a physical iPhone and Apple Developer Program access are available,
    complete signed iOS authentication verification and repeat the device
    acceptance journey before an iOS release. Resolve public App Store login
    requirements separately before submission.
+5. **Complete.** Verify the signed standalone Android APK in the owner-only
+   production pilot after the reviewed migrations, ingress checks, and
+   scheduled maintenance and alerts are in place.
 
 Keep the existing iOS sign-in implementation, OAuth client configuration,
 and callback support. Isolate platform-specific authentication at the client
@@ -829,6 +839,6 @@ and session lifecycle passed. The owner-only API remains enabled. See the
 | Gate | Recommendation and evidence required |
 | --- | --- |
 | Signed iOS verification | The same library is provisional on iOS. When device and signing access are available, confirm the bundle ID, OAuth callback, signed nonce, verifier acceptance, and device acceptance journey before iOS release. |
-| Device API origin | Select the private HTTPS test origin and confirm browser setup and phone API requests reach the same non-production data target. The repository does not establish current external access configuration. |
-| Session and idempotency operations | Review the proposed lifetimes, receipt retention, distributed rate constraints, cleanup, redacted diagnostics, and revocation procedure. Exercise lost-response and interrupted-app recovery on devices. |
+| Device API origin | The private pilot verified browser setup and mobile requests on the isolated target. Production uses the official HTTPS origin with the verified owner-only restriction. Recheck origin and target for each new environment. |
+| Session and idempotency operations | Session restore, logout, rate limiting, receipt retention and operational maintenance were verified. Apply the existing recovery and isolation requirements to future mutations. See [the API verification record](MOBILE_AUTH_API.md#transaction-creation-and-reconciliation) and the [production acceptance record](DEPLOYMENT.md#december-6-2026-acceptance). |
 | Public release and identity expansion | Confirm the iOS equivalent login option, Google Play and Apple privacy and deletion obligations, and approved linking/recovery policy before public submission. Keep those decisions separate from the internal pilot. |

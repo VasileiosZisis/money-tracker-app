@@ -762,13 +762,14 @@ update.
 
 ## Approved Native Mobile Milestone
 
-The [active implementation plan](MOBILE_IMPLEMENTATION_PLAN.md) defines an
-internal iOS and Android app for existing CashContour users. Google sign-in
-opens the same account as the web app. Users finish incomplete setup through
-the existing web flow. After setup, the native app shows the account month's
-actual income, expenses, and net, and lists transactions with month and
-classification filters. History retains archived classifications. The account
-tab offers device sign-out.
+The signed standalone Android app is operational for the approved production
+owner. Google sign-in opens the same account as the web app. Users finish
+incomplete setup through the existing web flow. The account tab shows account
+preferences and setup status. Sessions restore on reopening and device logout
+revokes the native session. After setup, Dashboard shows the current account
+month's actual income, expenses, and net. Transactions lists history with
+month, type, category, and subcategory filters and paginated results. History
+retains archived classifications.
 
 Add Expense records an online expense using the account-local default date,
 an active expense category, and optional subcategory, Source, and Note. The
@@ -777,14 +778,17 @@ totals. If a save is interrupted, the same submission can be retried safely
 while the draft is available. The Transactions view helps resolve a previous
 save before allowing a replacement.
 
-Native registration, native onboarding, additional sign-in methods, and public
-store release are separate milestones. Forecasting, planned-item management,
-Insights, native editing/deletion, CSV, offline writes, and notifications are
-outside the first mobile milestone.
+The December 6, 2026 acceptance includes a matching web transaction, real
+account reads, and the session lifecycle. The signed iOS device and public
+distribution gates remain future work.
+[Completed MVP reference](MOBILE_IMPLEMENTATION_PLAN.md) ·
+[Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance)
 
 ## Open Roadmap
 
-Open product ideas are maintained in `docs/ROADMAP.md`.
+The [roadmap](ROADMAP.md) tracks open product ideas. The
+[native feature-parity plan](MOBILE_FEATURE_PARITY_PLAN.md) tracks which
+authenticated web workflows are planned for native.
 
 Current candidates include:
 
@@ -807,7 +811,7 @@ Do not implement without an explicit product decision:
 - shared household or multi-user collaboration
 - paid plans, billing, or subscriptions
 - AI categorization or AI forecasting
-- background jobs, reminders, or notification delivery
+- product background jobs, reminders, or notification delivery
 - investment, net-worth, or subscription-cancellation workflows
 
 ## Data And Security Requirements

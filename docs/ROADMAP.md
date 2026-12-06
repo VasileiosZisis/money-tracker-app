@@ -11,28 +11,49 @@ dashboard, the ideas that remain open, and the planned authentication phases.
 
 ## Selected Native Mobile Work
 
-The first mobile milestone is an internal Android MVP for existing CashContour
-users, built on the shared React Native and Expo app for Android and iOS.
-The signed Android Google proof and the direct PostgreSQL mobile migration
-and session checks are complete. The independent web remediation shipped and
-is integrated into `mobile-dev`. The signed Android account flow passed in
-an isolated environment, including Google sign-in, `GET /api/v1/me`, browser
-setup, session restoration, and device logout. Shared financial reads and
-native expense creation passed on the signed Android internal MVP. The current
-step is a [controlled production pilot for the owner](DEPLOYMENT.md#android-owner-only-production-pilot).
+The Android MVP and owner-only production pilot completed on December 6, 2026.
+The signed Android MVP verified setup handoff, filtered history, and durable
+expense idempotency and reconciliation in isolation. The standalone production
+APK passed Google sign-in to the existing account, persistent sessions, actual
+dashboard totals, matching web history, and expense creation.
+The three additive mobile migrations are applied to Production. Official-domain
+ingress, hourly cleanup, and independent failure and missed-run alerts were
+verified. The native API remains restricted to the approved owner.
+[MVP decisions and verification](MOBILE_IMPLEMENTATION_PLAN.md) ·
+[Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance)
 
-Physical signed iOS verification is deferred until a test iPhone and Apple
-Developer Program access are available. It remains required before an iOS
-release. Keep the iOS authentication implementation and configuration in
-the shared app.
+The [native feature-parity plan](MOBILE_FEATURE_PARITY_PLAN.md) defines the next
+phase. Select each development milestone after reviewing its scope and design.
+Physical signed iOS verification remains a release gate. Public distribution
+on either platform remains a separate future milestone with its own store,
+privacy, and account requirements.
 
 ## Prioritized maintenance
 
-- **High priority, Zod availability advisory.** The owner-pilot candidate
-  updates application validation to Zod 4.6.7 and adds collection limits.
-  Track [issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3)
-  until the web patch is released. Follow the remaining shadcn CLI exposure
-  separately. [Deployment exposure](DEPLOYMENT.md#web-dependency-advisory-exposure)
+- **Completed application security maintenance.** Zod 4.6.7 and early
+  collection limits shipped to Production. [Closed issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3)
+- **Open tooling maintenance.** Track Effect through Prisma CLI/config,
+  minimatch through shadcn and Expo fingerprint tooling, and shadcn CLI's
+  remaining Zod 3 copy. Review patched parent versions and validate affected
+  generation, lint, build, and archive paths during a focused maintenance
+  change. [Issue #2](https://github.com/VasileiosZisis/money-tracker-app/issues/2) ·
+  [Dependency paths and exposure](DEPLOYMENT.md#web-dependency-advisory-exposure)
+
+### Observation and verification
+
+- Observe interactive Neon wakes in normal web and Android use. Track first
+  request failures, recovery, and latency separately from the verified
+  scheduled cleanup wake.
+- Monitor actual monthly Neon, Vercel, and monitor consumption against their
+  allowances. Review trends before changing schedules or capacity.
+- Preserve the completed mobile safeguards and the independent web release
+  evidence. Direct web transaction-fault tests passed on the fixture.
+  Packet-level loss and exact deployed web Prisma pooler behavior under
+  ambiguous terminal SQL, as well as the reverse unlink/delete versus
+  mobile exchange ordering, remain outside that evidence. Revisit only when
+  an affected code path changes or operational evidence warrants it.
+  [Verification limits](MOBILE_POSTGRES_VERIFICATION.md#task-5d3b3c-results) ·
+  [Mobile transaction evidence](MOBILE_DATABASE_TRANSACTION_SAFETY.md#task-5d3b3b-direct-verification)
 
 ## Authentication Roadmap
 

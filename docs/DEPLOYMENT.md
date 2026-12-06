@@ -123,27 +123,38 @@ The independent remediation is released on `main` at
 [`7551a6f`](https://github.com/VasileiosZisis/money-tracker-app/commit/7551a6f756cf0fe7abd329e51c48f05965833a97).
 It also requires completed account setup before either CSV import handler
 reads the request body. This web release included no mobile migrations or
-mobile API activation. The [roadmap](ROADMAP.md#prioritized-maintenance) tracks
-the remaining Zod advisory.
+mobile API activation. [Maintenance tracking](ROADMAP.md#prioritized-maintenance)
 
-- The owner-pilot candidate upgrades request validation to Zod 4.6.7 and checks
-  collection sizes before walking their elements. The public demo keeps its
-  existing limits, category editing caps additions at 1,000 per save,
-  and CSV preview and confirmation cap each batch at 10,000 rows. The deployed
-  web release still uses the previous version until the candidate ships.
-  The shadcn CLI still resolves its own Zod 3 for build/development tooling.
-  [GitHub issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3) ·
+- Production application request validation uses Zod 4.6.7, above the advisory's
+  4.6.6 fix. Collection lengths are checked before element validation.
+  The demo keeps its existing caps, category editing caps additions at 1,000 per
+  save, and CSV preview and confirmation cap each batch at 10,000 rows. The
+  native lockfile separately resolves Zod 4.6.7 for lint tooling.
+  [Closed issue #3](https://github.com/VasileiosZisis/money-tracker-app/issues/3) ·
   [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
-- Prisma 7.10.1 pins the affected Effect version in `@prisma/config`. CashContour
-  loads that package through Prisma CLI and build tooling using checked-in
-  configuration. Web database operations use the generated client and PostgreSQL
-  adapter. [Effect advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
-- The remaining minimatch findings reach `ts-morph` through the shadcn CLI.
-  The affected dependency handles local tooling inputs. The web build consumes
-  shadcn's Tailwind stylesheet. The patched minimatch major is outside the CLI's
-  current dependency range.
+  Source limits are in [the validators](../lib/validators/) and
+  [shared CSV limits](../lib/import/shared.ts).
+- Prisma CLI 7.10.1 resolves Effect 3.20.0 through `@prisma/config` and runs at
+  build time against the checked-in Prisma config. The advisory affects
+  versions through 3.22.0 and is fixed in 3.22.1. Web requests use the
+  generated Prisma client and PostgreSQL adapter.
+  [Effect advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+- shadcn 4.1.0 resolves Zod 3.25.76 and, via `ts-morph` and
+  `@ts-morph/common`, minimatch 10.2.6. The app imports shadcn's Tailwind
+  stylesheet. No request path into these CLI parsers was identified. The
+  mobile lockfile also resolves minimatch 10.2.6 through Expo fingerprinting,
+  a development and build tool. Minimatch 11.0.1 fixes glob amplification
+  and 11.0.8 fixes the escaping behavior. Both fixes are outside these
+  parents' current dependency ranges.
   [Glob amplification advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) ·
-  [Glob escaping advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+  [Glob escaping advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4) ·
+  [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+
+The residual advisories apply to tooling inputs, including project config,
+registry content, and workspace paths or patterns. Development and CI can
+still be affected if applicable untrusted inputs reach those paths. Review
+supported parent updates and recheck clean install, generation, lint, build and
+EAS archive behavior as applicable. [Open issue #2](https://github.com/VasileiosZisis/money-tracker-app/issues/2)
 
 ### Android owner-only production pilot
 
@@ -151,6 +162,10 @@ The Android APK targets `https://www.cashcontour.com` and uses the existing
 production database and linked Google account. Keep the API disabled during
 staging and on shared Preview. See the [standalone APK profile](../mobile/README.md#standalone-android-owner-pilot)
 and [production API settings](MOBILE_AUTH_API.md#owner-only-production-configuration).
+
+The steps below record the approved initial rollout and its safeguards. The
+[acceptance record](#december-6-2026-acceptance) is the implemented baseline for
+later releases. Verify migration status before future rollouts.
 
 1. Qualify the exact candidate on an isolated database and protected Vercel
    deployment. Record the previously healthy Production deployment ID. With
@@ -214,9 +229,12 @@ before reopening after a credential incident.
   `dpl_56mG2SMnzJjLeTZAeBDcqzdw3pAt` with owner-only mobile access. The
   disabled rollback deployment is `dpl_4Zycd5jvv7cN9QYv7RhnjPYLuHZE`. The
   exact Production `/api/v1` deny remains configured and ready to publish.
+- The three additive migrations listed above were applied to the verified
+  production database and migration history and checksums were verified.
 - The hourly maintenance job passed from a confirmed suspended Neon compute
   and succeeded again on its regular schedule at 10:29 UTC. The independent
-  monitor delivered both the failure and missed-run acceptance alerts.
+  Healthchecks.io monitor delivered both the failure and missed-run acceptance
+  alerts. The schedule runs independently of the owner's computer.
 - Fresh web Google sign-in and signed standalone Android sign-in passed.
   The owner confirmed matching Android dashboard totals and web transaction
   history, then recorded one expense and saw it exactly once on the web. The

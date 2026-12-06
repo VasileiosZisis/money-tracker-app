@@ -7,7 +7,9 @@ value `true` for `MOBILE_AUTH_API_ENABLED` enables it. Leave it unset or set
 it to `false` in automatic Vercel previews and any environment that has yet
 to meet the enablement gates. The flag is resolved per request before
 parsing, source identification or downstream work. It also protects the
-bearer guard. Existing web sign-in continues through NextAuth.
+bearer guard. The approved owner-only Production deployment is enabled.
+Existing web sign-in continues through NextAuth.
+[Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance)
 
 ## HTTP contract
 
@@ -150,11 +152,11 @@ and two seconds for terminal SQL, up to nine seconds per database operation.
 PostgreSQL has transaction-local limits of 1.5 seconds for lock waits,
 three seconds per statement and seven seconds idle in a transaction.
 An ambiguous refresh commit discards its connection and returns a generic
-service failure without credentials or an automatic retry. The future native
-client must preserve the lost-response recovery policy, which can require
+service failure without credentials or an automatic retry. The native
+client preserves the lost-response recovery policy, which can require
 fresh Google sign-in. [Direct PostgreSQL instrumented-pool tests passed](MOBILE_POSTGRES_VERIFICATION.md#task-5d3b3b-results).
-Keep the API disabled on production and shared Preview. The isolated pilot
-requires its own ingress and the remaining Task 5E checks.
+Keep the API disabled on shared Preview and stage production releases within
+the approved [owner-only rollout controls](DEPLOYMENT.md#android-owner-only-production-pilot).
 
 The code logs no credentials, request or response bodies, user or Google
 claims, digests, raw source values, parameters, secrets or raw exceptions.

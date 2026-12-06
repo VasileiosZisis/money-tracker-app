@@ -3,14 +3,18 @@
 Task 5A adds the [Prisma models](../prisma/schema.prisma), an
 [additive migration](../prisma/migrations/20261126120000_add_mobile_session_foundation/migration.sql),
 and server-only [credential](../lib/auth/mobile/credentials.ts) and
-[expiry](../lib/auth/mobile/expiry.ts) primitives. The migration is unexecuted
-and requires verification against a separately authorized disposable
-PostgreSQL target. See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
+[expiry](../lib/auth/mobile/expiry.ts) primitives. This document records the
+foundation work before API integration. The migration later passed disposable
+PostgreSQL replay and was applied to Production during the owner-only rollout.
+[Completed MVP reference](MOBILE_IMPLEMENTATION_PLAN.md) ·
+[Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance) ·
+[Active native plan](MOBILE_FEATURE_PARITY_PLAN.md)
 
 Task 5B adds server-only Google proof verification and existing-account
 lookup. [Task 5B.1](#task-5b1-verification) closes its offline verification gate.
 Task 5C implements the [internal lifecycle services](#task-5c-service-interfaces).
-Public endpoints and live integration verification remain pending.
+The [versioned mobile API](MOBILE_AUTH_API.md) records the later endpoint
+implementation and live integration evidence.
 
 ## Identity and storage
 

@@ -57,11 +57,10 @@ Locked stack:
 - NextAuth with Prisma adapter
 - Tailwind CSS
 - The Next.js web app and shared backend stay at the repository root. The
-  approved native iOS and Android client will use React Native, Expo, and
-  TypeScript under `mobile/`, with isolated dependencies and tooling. Prefer
-  Expo Router, use SDK-compatible dependencies, and use EAS for device builds
-  and future distribution. Preserve the root web build and Vercel deployment.
-  See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
+  native client uses React Native, Expo Router, and TypeScript under
+  `mobile/`, with isolated dependencies and tooling. Use SDK-compatible
+  dependencies and EAS for signed device builds. Preserve the root web build and
+  Vercel deployment. [Active native plan](MOBILE_FEATURE_PARITY_PLAN.md)
 
 Do not replace the stack unless explicitly requested.
 
@@ -92,10 +91,8 @@ email alone is insufficient to link or merge accounts. Password-based
 authentication is outside the product direction. See the
 [authentication roadmap](ROADMAP.md#authentication-roadmap).
 
-Android is the primary mobile MVP development and verification platform.
-Close Android authentication verification after its signed-device proof and
-required automated checks pass. Proceed with shared session management and
-financial APIs on the Android verification path. Keep platform-specific
+Android is the primary native development and verification platform after
+the signed Android proof and production MVP acceptance. Keep platform-specific
 sign-in, OAuth configuration, and callbacks at the client boundary. The
 shared mobile exchange verifies a fresh server-issued nonce in the ID token.
 Shared server operations enforce the same account ownership, data isolation,
@@ -103,8 +100,8 @@ and financial integrity requirements across transports.
 
 Mobile sessions have an additive persistence and credential design with
 per-session refresh history and single-use challenges. See the
-[mobile session foundation](MOBILE_SESSION_FOUNDATION.md) for the Task 5A
-source status, lifecycle rules, and database verification gates.
+[mobile session foundation](MOBILE_SESSION_FOUNDATION.md) for lifecycle rules
+and implementation evidence.
 
 `GET /api/v1/me` uses only the authenticated mobile bearer identity. It
 shares the web setup-state decision, returns only account preferences and
@@ -131,7 +128,8 @@ Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required
 before an iOS release. Resolve applicable public App Store login requirements
-as a separate release decision. See the [active mobile plan](MOBILE_IMPLEMENTATION_PLAN.md).
+as a separate release decision. [Completed MVP](MOBILE_IMPLEMENTATION_PLAN.md) ·
+[Active native plan](MOBILE_FEATURE_PARITY_PLAN.md)
 
 ---
 
@@ -909,8 +907,10 @@ Current assumptions:
   query strings. Login, onboarding, and authenticated layouts/pages use
   noindex, follow. These directives supplement, never replace, authentication.
 - Postgres provider: Neon, project `money-tracker-app`
-- Git pushes to `main` deploy Production; other branches deploy Preview without
-  a commit-message marker. `codex/preview` is the long-lived testing branch.
+- Git pushes to `main` deploy Production. The exact `mobile-dev` branch is
+  excluded from automatic builds. Other eligible branches deploy Preview;
+  `codex/preview` is the long-lived testing branch.
+  [Deployment rules](DEPLOYMENT.md#deployment)
 - Production uses Neon `production` / `neondb`. All previews and local development
   share Neon `preview` / `previewdb`, with preview-only `preview_owner` credentials
   and fictional data. Never copy production records into preview or preview
@@ -941,13 +941,9 @@ This is an operational assumption, not a permanent product rule.
 
 ## Agent execution
 
-Locked execution preferences:
-
-- prefer edit-only changes
-- avoid dev-server polling / loops
-- user runs commands manually unless explicitly requested otherwise
-- do not introduce alternative patterns without a clear reason
-- prefer small, reviewable changes over broad refactors
+Follow [AGENTS.md](../AGENTS.md#execution-and-validation) for routine local
+execution, milestone pushes, explicit release approvals, and independent
+verification. Keep changes small and use established patterns.
 
 ---
 
