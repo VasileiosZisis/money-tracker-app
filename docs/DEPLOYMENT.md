@@ -208,6 +208,25 @@ place. Retain all write receipts, including closed keys, so a replay cannot
 duplicate a saved expense after re-enablement. Revoke affected mobile sessions
 before reopening after a credential incident.
 
+#### December 6, 2026 acceptance
+
+- Production serves `578b3e18f9dc04a9af2716f4424931859bf247e8` from
+  `dpl_56mG2SMnzJjLeTZAeBDcqzdw3pAt` with owner-only mobile access. The
+  disabled rollback deployment is `dpl_4Zycd5jvv7cN9QYv7RhnjPYLuHZE`. The
+  exact Production `/api/v1` deny remains configured and ready to publish.
+- The hourly maintenance job passed from a confirmed suspended Neon compute
+  and succeeded again on its regular schedule at 10:29 UTC. The independent
+  monitor delivered both the failure and missed-run acceptance alerts.
+- Fresh web Google sign-in and signed standalone Android sign-in passed.
+  The owner confirmed matching Android dashboard totals and web transaction
+  history, then recorded one expense and saw it exactly once on the web. The
+  owner deleted it afterward. The committed receipt was retained. The app
+  restored its session after reopening, revoked that session on logout, and
+  established a new owner session on the final sign-in.
+- Production rejected separate duplicate Authorization headers over HTTP/1.1
+  and HTTP/2. The alternate hostname could not serve the mobile API, and a
+  client-supplied source header did not bypass the rate limit.
+
 ## Public metadata and indexing
 
 - The official metadata base is `https://www.cashcontour.com`; the homepage and
