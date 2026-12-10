@@ -1,0 +1,133 @@
+const assert = require("node:assert/strict");
+const { readFileSync, readdirSync } = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const { trackHeader, visibleHeader } = require("../src/components/scroll-direction.ts");
+const { currentMonth, records } = require("../src/design-preview/fixtures.ts");
+const {
+  changeFilters, cleanFilters, completeFixtureTransaction, handlePlan, historyRows, holdFixtureTransaction,
+  makePreview, positiveAmount, removeTransaction, saveClassification, undoPlan,
+  normalizeFixtureClassification,
+} = require("../src/design-preview/preview-model.ts");
+const { checkSampleMapping, previewSampleRows, suggested } = require("../src/design-preview/sample-import.ts");
+const { normalizeClassificationName } = require("../../lib/categories/name-normalization.ts");
+const { createExpenseRecovery, emptyExpense } = require("../src/finance/expense-draft.ts");
+
+test("scroll chrome ignores jitter and short content, and reveals before returning to the top", () => {
+  let state = trackHeader(visibleHeader, 15, 400);
+  assert.equal(state.hidden, false);
+  state = trackHeader(state, 29, 400);
+  assert.equal(state.hidden, true);
+  state = trackHeader(state, 25, 400);
+  assert.equal(state.hidden, true);
+  state = trackHeader(state, 15, 400);
+  assert.equal(state.hidden, false);
+  assert.deepEqual(trackHeader(state, 42, 18), visibleHeader);
+  assert.deepEqual(trackHeader(state, -7, 400), visibleHeader);
+});
+
+test("history filters cascade, preserve independent subcategory and include archived history", () => {
+  const withSubcategory = changeFilters(cleanFilters, "subcategory", "hotels");
+  assert.deepEqual(historyRows(records, currentMonth, withSubcategory).map(({ id }) => id), ["t6"]);
+  assert.deepEqual(changeFilters(withSubcategory, "category", "food"), { ...cleanFilters, category: "food" });
+  assert.deepEqual(changeFilters({ ...withSubcategory, category: "travel" }, "type", "Income"), { ...cleanFilters, type: "Income" });
+  assert.deepEqual(historyRows(records, currentMonth, { ...cleanFilters, type: "Income" }).map(({ id }) => id), ["t4", "t7"]);
+  assert.equal(historyRows(records, "2024-12", cleanFilters).length, 0);
+});
+
+test("staged subcategory removal preserves the category on records and plans", () => {
+  const source = makePreview();
+  const home = source.classifications.find(({ id }) => id === "home");
+  const next = saveClassification(source, { ...home, children: [] });
+  assert.equal(next.records.find(({ id }) => id === "t5").category, "home");
+  assert.equal(next.records.find(({ id }) => id === "t5").subcategory, undefined);
+  assert.equal(next.templates.find(({ id }) => id === "p2").subcategory, undefined);
+  assert.equal(makePreview().records.find(({ id }) => id === "t5").subcategory, "rent");
+});
+
+test("handling and undo distinguish created, linked and skipped transactions", () => {
+  const initial = makePreview();
+  const key = `${currentMonth}/p1`;
+  const added = { ...records[0], id: "simulated" };
+  const generated = handlePlan(initial, key, "Generated", added);
+  assert.equal(generated.records.length, initial.records.length + 1);
+  assert.equal(handlePlan(generated, key, "Generated", { ...added, id: "second-tap" }), generated);
+  assert.equal(undoPlan(generated, key).records.length, initial.records.length);
+  const linked = handlePlan(initial, key, "Linked", records[0]);
+  assert.equal(handlePlan(linked, `${currentMonth}/p3`, "Linked", records[0]), linked);
+  assert.equal(undoPlan(linked, key).records, initial.records);
+  const skipped = handlePlan(initial, key, "Skipped");
+  assert.equal(undoPlan(skipped, key).occurrences[key], undefined);
+  assert.equal(removeTransaction(linked, records[0].id).occurrences[key], undefined);
+});
+
+test("native fixture classification normalization matches the web for acronyms, whitespace and Unicode", () => {
+  for (const name of [" IRS filing ", "Food  & Groceries", "🍏 apples", "  červené víno ", " café USA "]) {
+    assert.equal(normalizeFixtureClassification(name), normalizeClassificationName(name));
+  }
+});
+
+test("CSV sample renders the mapped amount and optional fields, and flags invalid input", () => {
+  assert.equal(checkSampleMapping(suggested), true);
+  assert.equal(checkSampleMapping({ ...suggested, amount: "Day" }), false);
+  assert.equal(checkSampleMapping({ ...suggested, amount: "" }), false);
+  const [valid, invalid] = previewSampleRows({ ...suggested, amount: "Subtotal", source: "", subcategory: "" });
+  assert.equal(valid.amount, "23.00");
+  assert.equal(valid.source, undefined);
+  assert.equal(valid.inputSubcategory, "");
+  assert.deepEqual(valid.issues, []);
+  assert.match(invalid.issues.join(" "), /valid date/);
+});
+
+test("preview amount entry preserves exact decimal strings and rejects ambiguous input", () => {
+  assert.equal(positiveAmount("0,01"), "0.01");
+  assert.equal(positiveAmount("999999999999.9"), "999999999999.90");
+  for (const input of ["0", "-1", "1.000", "1,000.00", "1000000000000", "1e2"]) assert.equal(positiveAmount(input), null);
+});
+
+test("the live in-memory expense draft survives reopening within one scope and stays outside the next", () => {
+  const first = createExpenseRecovery({});
+  const exact = { ...emptyExpense, amount: "12.50", localDate: "2026-12-10", categoryId: "category" };
+  first.write(exact);
+  assert.deepEqual(first.read(), exact);
+  assert.equal(createExpenseRecovery({}).read(), undefined);
+  first.write();
+  assert.equal(first.read(), undefined);
+});
+
+test("a fictional interrupted save survives workspace transitions and blocks replacement or changed retry", () => {
+  const initial = makePreview();
+  const draft = { ...records[0], id: "", amount: "12.50" };
+  const interrupted = holdFixtureTransaction(initial, draft);
+  assert.equal(holdFixtureTransaction(interrupted, { ...draft, amount: "15.00" }), interrupted);
+  assert.equal(completeFixtureTransaction(interrupted, draft, "replacement", false), interrupted);
+  assert.equal(completeFixtureTransaction(interrupted, { ...draft, amount: "13.00" }, "retry", true), interrupted);
+  const recovered = completeFixtureTransaction(interrupted, draft, "retry", true);
+  assert.equal(recovered.pending, undefined);
+  assert.equal(recovered.records.filter(({ id }) => id === "retry").length, 1);
+  assert.equal(completeFixtureTransaction(recovered, draft, "retry-again", true), recovered);
+});
+
+test("the release and unflagged development builds deny the preview gate", () => {
+  global.__DEV__ = false;
+  const { previewIsAvailable, designPreviewEnabled } = require("../src/design-preview/enabled.ts");
+  assert.equal(designPreviewEnabled, false);
+  assert.equal(previewIsAvailable(false, "1"), false);
+  assert.equal(previewIsAvailable(true), false);
+  assert.equal(previewIsAvailable(true, "true"), false);
+  assert.equal(previewIsAvailable(true, "1"), true);
+  delete global.__DEV__;
+});
+
+test("preview source imports no authenticated services, storage, file APIs or query cache", () => {
+  const directory = path.dirname(require.resolve("../src/design-preview/enabled.ts"));
+  for (const file of readdirSync(directory)) {
+    const source = readFileSync(path.join(directory, file), "utf8");
+    assert.doesNotMatch(source, /@\/auth\/|account-session|finance-context|react-query|SecureStore|AsyncStorage|FileSystem|DocumentPicker|\bfetch\(/, file);
+  }
+  const route = readFileSync(path.join(directory, "../app/design-preview.tsx"), "utf8");
+  assert.match(route, /if \(__DEV__ && designPreviewEnabled\)[\s\S]+require\("@\/design-preview\/design-preview"\)/);
+  const root = readFileSync(path.join(directory, "../app/_layout.tsx"), "utf8");
+  assert.match(root, /designPreviewEnabled \? <RootStack \/> : <AccountGateProvider>/);
+});

@@ -11,6 +11,13 @@ export const colors = {
     success: "#0e6b50",
     destructive: "#a61b12",
     accent: "#cfe6e3",
+    surface: "#ffffff",
+    muted: "#e4e9ef",
+    warning: "#92570a",
+    info: "#0f5264",
+    charts: ["#0f5264", "#b55432", "#5274a5", "#7a6aa6", "#6b7c55"],
+    scrim: "rgba(11, 18, 32, 0.48)",
+    shadow: "0 2px 6px rgba(15, 23, 42, 0.25)",
   },
   dark: {
     background: "#060c14",
@@ -23,5 +30,19 @@ export const colors = {
     success: "#7ddbb5",
     destructive: "#ff8c8c",
     accent: "rgba(143, 216, 207, 0.24)",
+    surface: "#111d2d",
+    muted: "rgba(148, 163, 184, 0.12)",
+    warning: "#ffd28b",
+    info: "#8fd8cf",
+    charts: ["#8fd8cf", "#f39a72", "#8fb5e7", "#b7a2e1", "#adc68e"],
+    scrim: "rgba(0, 0, 0, 0.66)",
+    shadow: "0 2px 6px rgba(0, 0, 0, 0.45)",
   },
+} as const;
+
+export type Palette = typeof colors.light | typeof colors.dark;
+export const tokens = {
+  space: { gutter: 16 },
+  radius: { card: 16, inset: 12, control: 10 },
+  type: { small: 13, body: 15, label: 15, heading: 19, title: 22, money: 18, hero: 36 },
 } as const;

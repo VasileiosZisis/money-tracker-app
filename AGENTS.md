@@ -15,6 +15,9 @@ Before making changes, read in this order:
 6. [MOBILE_FEATURE_PARITY_PLAN.md](docs/MOBILE_FEATURE_PARITY_PLAN.md) for
    selected native parity work. [MOBILE_IMPLEMENTATION_PLAN.md](docs/MOBILE_IMPLEMENTATION_PLAN.md)
    preserves the completed Android MVP decisions and evidence at its original path.
+7. [MOBILE_DESIGN_SPEC.md](docs/MOBILE_DESIGN_SPEC.md), a mandatory, living
+   design reference for native mobile development. Update it in version control
+   when approved native design decisions change.
 
 Use each document for its stated responsibility. If requirements conflict,
 critical safeguards and execution/review rules here win, followed by technical

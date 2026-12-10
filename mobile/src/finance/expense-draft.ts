@@ -7,6 +7,14 @@ export type ExpenseDraft = {
 export const emptyExpense: ExpenseDraft = { amount: "", categoryId: "", subcategoryId: null, source: "", note: "" };
 export type ExpenseErrors = Partial<Record<keyof ExpenseDraft, string>>;
 
+export function createExpenseRecovery(scopeCache: object | undefined) {
+  let draft: ExpenseDraft | undefined;
+  return {
+    read: () => draft,
+    write: (value?: ExpenseDraft) => { if (scopeCache) draft = value; },
+  };
+}
+
 export function prepareExpense(draft: ExpenseDraft, accountDate: string): { input: ExpenseInput; errors: ExpenseErrors } {
   const entered = draft.amount.trim().replace(",", ".");
   const localDate = (draft.localDate ?? accountDate).trim();

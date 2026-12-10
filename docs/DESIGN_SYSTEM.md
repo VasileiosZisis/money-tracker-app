@@ -2,6 +2,10 @@
 
 This document describes the UI system currently implemented in the app. It is the reference for new screens and component work.
 
+The [Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) is the
+owner-approved companion for native navigation, component behavior and workspace
+composition. It shares the brand tokens below.
+
 ## Design direction
 
 The product should feel like a calm personal finance workspace, not a generic admin panel and not a digital bank clone.

@@ -1,9 +1,10 @@
 # CashContour Native Feature Parity
 
-**Status** — Active plan for the next native phase. The Android MVP and
-owner-only production pilot completed on December 6, 2026. Select the next
-implementation milestone after reviewing this plan and the mobile design
-direction.
+**Status** — Active native parity plan. The Android MVP and owner-only production
+pilot completed on December 6, 2026. The owner approved the consolidated
+[Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) on December 10, 2026,
+and authorized Phase A implementation and review. Phase A implementation
+acceptance remains a separate owner gate.
 
 ## Objective and baseline
 
@@ -54,24 +55,17 @@ each milestone.
 
 ### A — Design foundation and navigation
 
-Audit the existing Expo Router shell, palette, typography, screen padding, and
-shared filter, form and feedback components. Prepare representative screen
-designs using fictional records for Dashboard, Transactions, quick entry,
-Planning, Insights, and Settings. Establish safe-area and keyboard behavior,
-accessible charts with text alternatives, and reusable loading, saving, retry,
-empty and success states.
+Implement the [approved hybrid shell](MOBILE_DESIGN_SPEC.md#2-application-shell-and-navigation)
+with Dashboard and Insights flanking a global Add Transaction action, and a
+drawer for Transactions, Categories, Planned and Settings. Establish shared
+CashContour palette, typography, accessibility and appearance behavior.
+Exercise the six workspaces and contextual Add flow using an isolated native
+preview with fictional records, while keeping the live native MVP operational.
 
-**Owner review.** Compare the existing tabs with an exploratory Dashboard,
-Transactions, Planning, Insights, and More arrangement. Decide placement and
-entry behavior for quick transaction creation, account/settings and nested
-screens. Review screen composition, period/filter controls, chart density and
-drill-down, confirmation and interrupted-save presentation, and whether native
-appearance offers explicit Light/Dark choices alongside the device default.
-Keep existing CashContour palette roles, Inter and JetBrains Mono.
-
-**Accept when** the owner has selected a direction and representative flows
-show touch reach, native back behavior, focus return, keyboard access, large
-text, and legible light and dark states on compact and larger phones.
+**Accept when** the owner has reviewed the implemented representative flows
+against the [review matrix](MOBILE_DESIGN_SPEC.md#112-representative-review-matrix),
+including native Back, focus return, keyboard access, large text, and legibility
+in both themes on compact and larger phones.
 
 ### B — Transactions and category management
 

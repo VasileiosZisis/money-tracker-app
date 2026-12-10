@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useWorkspaceScroll } from "@/components/workspace-shell";
 
 import { useFinance } from "@/finance/finance-context";
 import { formatMoney, formatPeriod } from "@/finance/format";
@@ -8,6 +8,7 @@ import { FinancialSessionMessage, ReadMessage } from "@/finance/read-states";
 
 export default function DashboardScreen() {
   const { scope, account, palette, fontsLoaded } = useFinance();
+  const scroll = useWorkspaceScroll("Dashboard");
   const query = useQuery({
     queryKey: ["finance", "dashboard", account.localDate, account.currency, account.timeZone],
     queryFn: ({ signal }) => scope.dashboard(signal),
@@ -23,12 +24,11 @@ export default function DashboardScreen() {
   };
 
   return (
-    <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: palette.background }}>
       <ScrollView
+        {...scroll}
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={palette.primary} colors={[palette.primary]} />}
       >
-        <Text accessibilityRole="header" style={[styles.pageTitle, { color: palette.foreground, fontFamily: fonts.title }]}>Dashboard</Text>
         <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
           <Text accessibilityRole="header" style={[styles.heading, { color: palette.foreground, fontFamily: fonts.title }]}>Monthly Snapshot</Text>
           {scope.ready && <Text style={{ color: palette.mutedForeground, fontFamily: fonts.label }}>{formatPeriod(summary?.month ?? account.currentMonth)}</Text>}
@@ -58,13 +58,11 @@ export default function DashboardScreen() {
           {scope.ready && query.isError && <ReadMessage message={summary ? "Couldn’t refresh monthly totals." : "Couldn’t load monthly totals."} onRetry={refresh} />}
         </View>
       </ScrollView>
-    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 20, gap: 16 },
-  pageTitle: { fontSize: 30, fontWeight: "600" },
   card: { padding: 18, borderWidth: 1, borderRadius: 16, gap: 8 },
   heading: { fontSize: 20, fontWeight: "600" },
   metric: { gap: 5, flexShrink: 1 },

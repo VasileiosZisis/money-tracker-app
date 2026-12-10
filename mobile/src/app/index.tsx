@@ -1,23 +1,21 @@
-import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
-import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { isRunningInExpoGo } from "expo";
-import { useFonts } from "expo-font";
 import { Redirect } from "expo-router";
-import { Image, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { GoogleSignInProof } from "@/components/google-sign-in-proof";
 import { AccountScreen } from "@/components/account-screen";
 import { useConfiguredAccountGate } from "@/auth/account-gate";
-import { colors } from "@/theme/colors";
+import { designPreviewEnabled } from "@/design-preview/enabled";
+import { useAppearance } from "@/theme/appearance";
 
 export default function WelcomeScreen() {
-  const palette = colors[useColorScheme() === "dark" ? "dark" : "light"];
-  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_600SemiBold });
+  const { palette, fontsLoaded } = useAppearance();
   const showGoogleProof = __DEV__ && !isRunningInExpoGo();
   const accountGate = useConfiguredAccountGate();
 
-  if (accountGate?.session.getFinancialScope()) return <Redirect href="/(finance)/dashboard" />;
+  if (__DEV__ && designPreviewEnabled) return <Redirect href="/design-preview" />;
+  if (accountGate?.session.getFinancialScope()) return <Redirect href="/dashboard" />;
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>

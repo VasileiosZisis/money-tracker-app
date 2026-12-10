@@ -47,7 +47,7 @@ refresh either view and use Load more to continue through the filtered list.
 The [financial read contract](../docs/MOBILE_AUTH_API.md#financial-reads)
 describes the API and its server-only cursor configuration.
 
-Use **Add Expense** to record an online expense. The form defaults to the
+Use **Add** to open Add Transaction and record an online expense. The form defaults to the
 account's date and lists active expense categories. A confirmed save refreshes
 Dashboard and transaction history. If a save is interrupted, retry the same
 draft or review the affected month in Transactions and confirm the previous
@@ -55,6 +55,39 @@ save. The app resolves the original key before allowing a replacement.
 
 From the repository root, `node --import tsx --test mobile/tests/account-session.test.cjs`
 runs the targeted native session and formatting tests after both package installs.
+
+## Phase A design preview
+
+The [owner-approved Native Mobile Design Specification](../docs/MOBILE_DESIGN_SPEC.md)
+and [parity plan](../docs/MOBILE_FEATURE_PARITY_PLAN.md#a--design-foundation-and-navigation)
+define the experience under review. For a local Android emulator, start the
+locked Expo CLI from `mobile/` after installing its dependencies:
+
+~~~powershell
+$env:EXPO_PUBLIC_DESIGN_PREVIEW = "1"
+$env:EXPO_NO_DOTENV = "1"
+node ./node_modules/expo/bin/cli start --go --localhost --android
+~~~
+
+For a separate physical Android device or iPhone with compatible Expo Go, omit
+`--localhost --android` and open the LAN QR code from the same network. The
+development preview opens directly at `/design-preview` and does not restore an
+account session. The banner identifies fictional data in all workspaces and
+detail screens. The signed standalone CashContour app is separate from Expo Go.
+The preview flag is required in development. Release bundles deny direct entry
+even if the flag is supplied.
+
+Use the drawer for Transactions, Categories, Planned and Settings. In Settings,
+Appearance chooses System, Light or Dark on this device. Fictional scenarios
+include empty records, an alternate realization above 100%, loading, read
+failure and limited history. **Reset fictional state** resets records, drafts,
+workspace selections and scroll positions. It retains device appearance.
+Fictional writes update applicable lists and details. Reference financial
+summaries remain fixed and are labeled after edits. CSV uses the included sample
+and does not access device files. Exit Metro when finished.
+
+From the repository root, run `node --import tsx --test mobile/tests/phase-a.test.cjs`
+for the shell, fixture transitions, expense precision and preview boundary tests.
 
 ## Run locally
 

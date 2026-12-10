@@ -1,0 +1,29 @@
+import { router, Tabs, usePathname } from "expo-router";
+
+import { Copy } from "@/components/native-ui";
+import { WorkspaceShell, type Workspace } from "@/components/workspace-shell";
+import { useFinance } from "@/finance/finance-context";
+import { useAppearance } from "@/theme/appearance";
+
+const paths = {
+  Dashboard: "/dashboard", Transactions: "/transactions", Categories: "/categories",
+  Planned: "/planned", Settings: "/settings", Insights: "/insights",
+} as const;
+
+export const unstable_settings = { initialRouteName: "dashboard" };
+
+export default function WorkspacesLayout() {
+  const { palette } = useAppearance();
+  const { expenseNotice } = useFinance();
+  const pathname = usePathname();
+  const current = (Object.keys(paths) as Workspace[]).find((workspace) => paths[workspace] === pathname) ?? "Dashboard";
+  return <WorkspaceShell current={current} covered={pathname === "/add-expense"} go={(workspace) => router.navigate(paths[workspace])}
+    add={() => router.push({ pathname: "/add-expense", params: { origin: current } })}>
+    {!!expenseNotice && <Copy variant="small" tone="success" accessibilityLiveRegion="polite"
+      style={{ backgroundColor: palette.accent, paddingVertical: 6, paddingHorizontal: 16 }}>{expenseNotice}</Copy>}
+    <Tabs backBehavior="history" tabBar={() => null}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: palette.background } }}>
+      {Object.values(paths).map((path) => <Tabs.Screen key={path} name={path.slice(1)} />)}
+    </Tabs>
+  </WorkspaceShell>;
+}

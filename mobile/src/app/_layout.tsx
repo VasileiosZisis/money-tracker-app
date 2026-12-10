@@ -1,22 +1,26 @@
 import { Stack } from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
-import { useColorScheme } from "react-native";
 
 import { AccountGateProvider, useConfiguredAccountGate } from "@/auth/account-gate";
-import { colors } from "@/theme/colors";
+import { ControlFocusProvider } from "@/components/native-ui";
+import { designPreviewEnabled } from "@/design-preview/enabled";
+import { AppearanceProvider, useAppearance } from "@/theme/appearance";
 
 function RootStack() {
-  const theme = useColorScheme() === "dark" ? "dark" : "light";
+  const { dark, palette } = useAppearance();
   const gate = useConfiguredAccountGate();
   const canRead = !!gate?.session.getFinancialScope();
 
   return (
     <>
-      <StatusBar style={theme === "dark" ? "light" : "dark"} />
-      <Stack screenOptions={{ contentStyle: { backgroundColor: colors[theme].background } }}>
+      <StatusBar style={dark ? "light" : "dark"} />
+      <Stack screenOptions={{ contentStyle: { backgroundColor: palette.background }, animation: "none" }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={canRead}>
           <Stack.Screen name="(finance)" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={designPreviewEnabled}>
+          <Stack.Screen name="design-preview" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </>
@@ -24,5 +28,9 @@ function RootStack() {
 }
 
 export default function RootLayout() {
-  return <AccountGateProvider><RootStack /></AccountGateProvider>;
+  return <AppearanceProvider>
+    <ControlFocusProvider>
+      {designPreviewEnabled ? <RootStack /> : <AccountGateProvider><RootStack /></AccountGateProvider>}
+    </ControlFocusProvider>
+  </AppearanceProvider>;
 }

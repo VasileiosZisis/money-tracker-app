@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 
 import type { AccountPreferences } from "@/auth/account-api";
 import type { FinancialScope } from "@/auth/account-session";
+import type { ExpenseDraft } from "@/finance/expense-draft";
 import type { colors } from "@/theme/colors";
 
 export type Palette = typeof colors.light | typeof colors.dark;
@@ -11,6 +12,9 @@ export const FinanceContext = createContext<{
   palette: Palette;
   fontsLoaded: boolean;
   recovering: boolean;
+  entryRecovery: { read: () => ExpenseDraft | undefined; write: (draft?: ExpenseDraft) => void };
+  expenseNotice: string;
+  showExpenseNotice: (message: string) => void;
   retryAccount(): void;
 } | null>(null);
 
