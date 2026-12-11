@@ -5,7 +5,7 @@ import { Action, Card, Content, Copy, Feedback, Field, MoneyRow, Segments } from
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { usePreview } from "./context";
 import type { Classification, Kind } from "./fixtures";
-import { normalizeFixtureClassification, saveClassification } from "./preview-model";
+import { blocksPendingClassification, normalizeFixtureClassification, saveClassification } from "./preview-model";
 import { confirm, hasPreviewData, PreviewDetail, ScreenState } from "./preview-ui";
 
 const kinds = ["All", "Income", "Expense"] as const;
@@ -27,10 +27,17 @@ export function Categories({ contextual }: { contextual?: boolean }) {
     {hasPreviewData(scene) && (!visible.length ? <Card><Feedback text={`No ${status.toLowerCase()} fictional categories match.`} /></Card> :
       (["Expense", "Income"] as const).map((group) => visible.some((item) => item.type === group) && <Card key={group} title={group}>
         {visible.filter((item) => item.type === group).map((item) => <MoneyRow key={item.id} title={item.name}
-          subtitle={item.children.map(({ name }) => name).join(" · ") || "No subcategories"} onPress={() => open({ kind: "category", id: item.id })} />)}
+          icon={item.archived ? "archive" : "folder"}
+          subtitle={subcategoryPreview(item.children)} onPress={() => open({ kind: "category", id: item.id })} />)}
       </Card>))}
   </>;
   return contextual ? content : <Content {...scroll}>{content}</Content>;
+}
+
+function subcategoryPreview(children: Classification["children"]) {
+  const remaining = children.length - 2;
+  return children.slice(0, 2).map(({ name }) => name).join(" / ") +
+    (remaining > 0 ? ` / +${remaining} more` : "") || "No subcategories";
 }
 
 type ChildDraft = { id: string; name: string; removed?: boolean };
@@ -54,6 +61,10 @@ export function CategoryEditor({ id, active }: { id?: string; active: boolean })
       setError("Choose unique names within this type or parent category."); return;
     }
     const entry: Classification = { id: original?.id ?? nextId(), archived: original?.archived, name: title, type, children: kept };
+    if (blocksPendingClassification(data, entry)) {
+      setError("Resolve the interrupted transaction before removing its subcategory.");
+      return;
+    }
     const persist = () => { setData((state) => saveClassification(state, entry)); close(); };
     if (children.some((item) => item.removed && original?.children.some((child) => child.id === item.id))) {
       confirm("Remove subcategory assignments?", "Existing transactions and planned items keep their category and lose the removed subcategory assignment. All staged changes save together.", "Save changes", persist, true);
@@ -73,14 +84,17 @@ export function CategoryEditor({ id, active }: { id?: string; active: boolean })
         {child.removed ? <Copy>{child.name || `Subcategory ${index + 1}`} · Removal staged</Copy>
           : <Field label={`Subcategory ${index + 1}`} value={child.name} maxLength={70}
             onChangeText={(text) => setChildren((rows) => rows.map((row) => row.id === child.id ? { ...row, name: text } : row))} />}
-        <Action label={child.removed ? "Restore before save" : "Stage removal"} kind={child.removed ? "secondary" : "danger"}
-          onPress={() => setChildren((rows) => rows.map((row) => row.id === child.id ? { ...row, removed: !row.removed } : row))} />
+        <Action label={child.removed ? "Undo removal" : "Stage removal"}
+          accessibilityLabel={`${child.removed ? "Undo removal of" : "Stage removal of"} ${child.name || `subcategory ${index + 1}`}`}
+          kind="text" onPress={() => setChildren((rows) => rows.map((row) =>
+            row.id !== child.id ? row : { id: row.id, name: row.name, ...(row.removed ? {} : { removed: true }) }))} />
       </View>)}
-      <Action label="Add subcategory" onPress={() => { const id = nextId(); setChildren((rows) => [...rows, { id, name: "" }]); }} />
+      <Action kind="text" icon="add" label="Add subcategory" onPress={() => { const id = nextId(); setChildren((rows) => [...rows, { id, name: "" }]); }} />
     </Card>
     {original && <Card title={original.archived ? "Restore category" : "Archive category"}>
       <Copy>{original.archived ? "Restoring makes this category available for new entry." : "Archiving hides this category from new entry and preserves historical classification."}</Copy>
-      <Action label={original.archived ? "Restore category" : "Archive category"} kind="danger" onPress={() => {
+      {dirty && <Copy variant="small" tone="mutedForeground">Save or discard your edits before changing this category’s status.</Copy>}
+      <Action label={original.archived ? "Restore category" : "Archive category"} disabled={dirty} kind={original.archived ? "secondary" : "danger"} onPress={() => {
         const label = original.archived ? "Restore category" : "Archive category";
         confirm(label + "?", original.archived ? "The category will be available for new entry." : "Historical category assignments stay in place.",
           label, () => { setData((state) => saveClassification(state, { ...original, archived: !original.archived })); close(); }, true);

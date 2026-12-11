@@ -1,11 +1,12 @@
 import { createContext, use, type Dispatch, type SetStateAction } from "react";
 import type { Workspace } from "@/components/workspace-shell";
+import type { RecordItem } from "./fixtures";
 import type { FixtureState, Filters, Scene } from "./preview-model";
 
 export type Detail =
   | { kind: "transaction" | "transaction-edit" | "category" | "template" | "adjustment"; id?: string }
   | { kind: "monthly-plan" | "mark-plan" | "link-plan"; id: string; month: string }
-  | { kind: "add" | "categories" | "adjustments" | "time-zone" | "import" | "export" | "sign-out" };
+  | { kind: "add" | "categories" | "adjustments" | "import" | "sign-out" };
 
 export type PreviewContext = {
   data: FixtureState; setData: Dispatch<SetStateAction<FixtureState>>;
@@ -17,6 +18,8 @@ export type PreviewContext = {
   plannedTarget?: { month: string };
   nextId: () => string;
   notify: (message: string) => void;
+  observeHistory: (month: string, filters: Filters) => void;
+  transactionNotice: (row: RecordItem) => string;
 };
 export const Fixtures = createContext<PreviewContext | null>(null);
 export function usePreview() {

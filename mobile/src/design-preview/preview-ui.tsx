@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type PropsWithChildren } from "react";
 import { Alert, BackHandler, Keyboard, View, useWindowDimensions } from "react-native";
 
-import { Action, Card, Copy, DetailFrame, Feedback, usePicker } from "@/components/native-ui";
+import { Action, Card, Content, Copy, DetailFrame, Feedback, MonthStepper, SelectionSheet, usePicker } from "@/components/native-ui";
 import { adjacentMonth, formatLocalDate, formatPeriod } from "@/finance/format";
 import { usePreview } from "./context";
 import { currentMonth, months } from "./fixtures";
@@ -14,15 +14,10 @@ export function MonthControl({ month, choose, choices = months }: {
   const previous = adjacentMonth(month, -1);
   const next = adjacentMonth(month, 1);
   return <>
-    <View style={{ flexDirection: "row", alignItems: "stretch", gap: 6 }}>
-      <Action label="‹" accessibilityLabel="Previous month" onPress={() => previous && choose(previous)} disabled={!previous || !choices.includes(previous)} />
-      <View style={{ flex: 1 }}>
-        <Action label={formatPeriod(month)} onPress={() => picker.open({ title: "Choose month",
-          options: [...choices].reverse().map((id) => ({ id, label: formatPeriod(id) })), ordered: true, selected: month, choose })} />
-      </View>
-      <Action label="›" accessibilityLabel="Next month" onPress={() => next && choose(next)} disabled={!next || !choices.includes(next)} />
-    </View>
-    {month !== currentMonth && choices.includes(currentMonth) && <Action label="Current month" onPress={() => choose(currentMonth)} />}
+    <MonthStepper label={formatPeriod(month)} previous={choices.includes(previous) && previous !== month ? () => choose(previous) : undefined}
+      next={choices.includes(next) && next !== month ? () => choose(next) : undefined} open={() => picker.open({ title: "Choose month",
+        options: [...choices].reverse().map((id) => ({ id, label: formatPeriod(id) })), ordered: true, selected: month, choose })} />
+    {month !== currentMonth && choices.includes(currentMonth) && <Action label="Current month" kind="text" onPress={() => choose(currentMonth)} />}
     {picker.sheet}
   </>;
 }
@@ -80,15 +75,19 @@ export function PreviewDetail({ title, children, active, dirty, busy, saving, ed
   </DetailFrame>;
 }
 
-export function DateControl({ date, choose, latest }: { date: string; choose: (value: string) => void; latest?: string }) {
+export function DateControl({ date, choose, today, close }: {
+  date: string; choose: (value: string) => void; today: string; close: () => void;
+}) {
   const [month, setMonth] = useState(date.slice(0, 7));
   const { width, fontScale } = useWindowDimensions();
-  const grid = width >= 426 && fontScale <= 1.15;
+  const grid = width >= 392 && fontScale <= 1.15;
+  const choices = [...new Set([...months, today.slice(0, 7), date.slice(0, 7)])].sort();
   const [year, part] = month.split("-").map(Number);
   const dayCount = new Date(Date.UTC(year, part, 0)).getUTCDate();
   const offset = (new Date(Date.UTC(year, part - 1, 1)).getUTCDay() + 6) % 7;
-  return <Card title="Choose transaction date">
-    <MonthControl month={month} choose={setMonth} />
+  return <SelectionSheet title="Transaction date" close={close}><Content>
+    <Action label="Use today" kind="text" onPress={() => choose(today)} />
+    <MonthControl month={month} choose={setMonth} choices={choices} />
     <View style={grid ? { flexDirection: "row", flexWrap: "wrap", gap: 4 } : { gap: 4 }}>
       {grid && ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <Copy key={day} variant="small"
         style={{ width: 48, textAlign: "center" }}>{day}</Copy>)}
@@ -99,9 +98,9 @@ export function DateControl({ date, choose, latest }: { date: string; choose: (v
         const absolute = formatLocalDate(id);
         return <View key={id} style={grid ? { width: 48 } : undefined}>
           <Action label={grid ? String(day) : absolute} accessibilityLabel={absolute} selected={id === date}
-            onPress={() => choose(id)} disabled={!!latest && id > latest} />
+            onPress={() => choose(id)} />
         </View>;
       })}
     </View>
-  </Card>;
+  </Content></SelectionSheet>;
 }

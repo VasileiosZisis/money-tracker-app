@@ -42,7 +42,7 @@ export const colors = {
 
 export type Palette = typeof colors.light | typeof colors.dark;
 export const tokens = {
-  space: { gutter: 16 },
+  space: { gutter: 16, related: 12, section: 24 },
   radius: { card: 16, inset: 12, control: 10 },
-  type: { small: 13, body: 15, label: 15, heading: 19, title: 22, money: 18, hero: 36 },
+  type: { small: 12, body: 14, label: 14, heading: 17, title: 21, money: 16, summary: 29, hero: 36 },
 } as const;

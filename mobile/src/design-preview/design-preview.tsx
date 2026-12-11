@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 
-import { Copy } from "@/components/native-ui";
 import { WorkspaceShell, type Workspace } from "@/components/workspace-shell";
 import { Adjustments, AdjustmentEditor } from "./adjustments";
 import { Categories, CategoryEditor } from "./categories";
@@ -9,9 +8,9 @@ import { Fixtures, type Detail } from "./context";
 import { Dashboard } from "./dashboard";
 import { Insights } from "./insights";
 import { MonthlyPlan, Planned, PlanHandling, TemplateEditor } from "./planned";
-import { makePreview, type Filters, type Scene } from "./preview-model";
+import { fixtureSaveNotice, makePreview, previewLocalDate, type Filters, type Scene } from "./preview-model";
 import { PreviewDetail } from "./preview-ui";
-import { ExportDetail, ImportDetail, Settings, SignOutDetail, TimeZoneDetail } from "./settings";
+import { ImportDetail, Settings, SignOutDetail } from "./settings";
 import { Transactions, TransactionDetail, TransactionEditor } from "./transactions";
 
 const screens = { Dashboard, Transactions, Categories, Planned, Settings, Insights };
@@ -31,9 +30,7 @@ function DetailScreen({ detail, active }: { detail: Detail; active: boolean }) {
     case "template": return <TemplateEditor active={active} id={detail.id} />;
     case "adjustments": return <Adjustments active={active} />;
     case "adjustment": return <AdjustmentEditor active={active} id={detail.id} />;
-    case "time-zone": return <TimeZoneDetail active={active} />;
     case "import": return <ImportDetail active={active} />;
-    case "export": return <ExportDetail active={active} />;
     case "sign-out": return <SignOutDetail active={active} />;
   }
 }
@@ -48,6 +45,8 @@ export function DesignPreview() {
   const [resetKey, setResetKey] = useState(0);
   const [historyTarget, setHistoryTarget] = useState<{ month: string; filters?: Partial<Filters>; version: string }>();
   const [plannedTarget, setPlannedTarget] = useState<{ month: string; version: string }>();
+  const historyView = useRef<{ month: string; filters: Filters }>(undefined);
+  const observeHistory = useCallback((month: string, filters: Filters) => { historyView.current = { month, filters }; }, []);
   const sequence = useRef(0);
   const nextId = () => `fiction-${++sequence.current}`;
   function go(root: Workspace) {
@@ -100,12 +99,12 @@ export function DesignPreview() {
 
   const root = roots[roots.length - 1];
   return <Fixtures.Provider value={{ data, setData, scene, setScene, reset, go, goHistory, goPlanned, open, close,
-    historyTarget, plannedTarget, nextId, notify }}>
+    historyTarget, plannedTarget, nextId, notify, observeHistory,
+    transactionNotice: (row) => fixtureSaveNotice(row, root === "Transactions" ? historyView.current : undefined) }}>
     <View style={{ flex: 1 }}>
       <LayerView active={!nested}>
-        <WorkspaceShell key={resetKey} preview current={root} covered={nested} go={go} add={() => open({ kind: "add" })}>
-          {!!message && <Copy variant="small" accessibilityLiveRegion="polite" tone="success"
-            style={{ paddingHorizontal: 16, paddingVertical: 6, zIndex: 1 }}>{message}</Copy>}
+        <WorkspaceShell key={resetKey} preview current={root} covered={nested} localDate={previewLocalDate(data.zone)} notice={message}
+          pinHeader={scene === "Loading" || scene === "Empty" || scene === "Read error"} go={go} add={() => open({ kind: "add" })}>
           {visited.map((name) => {
             const Screen = screens[name];
             const version = name === "Transactions" ? historyTarget?.version : name === "Planned" ? plannedTarget?.version : "";

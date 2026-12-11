@@ -14,10 +14,11 @@ export const unstable_settings = { initialRouteName: "dashboard" };
 
 export default function WorkspacesLayout() {
   const { palette } = useAppearance();
-  const { expenseNotice } = useFinance();
+  const { expenseNotice, account, scope } = useFinance();
   const pathname = usePathname();
   const current = (Object.keys(paths) as Workspace[]).find((workspace) => paths[workspace] === pathname) ?? "Dashboard";
-  return <WorkspaceShell current={current} covered={pathname === "/add-expense"} go={(workspace) => router.navigate(paths[workspace])}
+  return <WorkspaceShell current={current} covered={pathname === "/add-expense"} localDate={scope.ready ? account.localDate : undefined}
+    pinHeader={!scope.ready} go={(workspace) => router.navigate(paths[workspace])}
     add={() => router.push({ pathname: "/add-expense", params: { origin: current } })}>
     {!!expenseNotice && <Copy variant="small" tone="success" accessibilityLiveRegion="polite"
       style={{ backgroundColor: palette.accent, paddingVertical: 6, paddingHorizontal: 16 }}>{expenseNotice}</Copy>}

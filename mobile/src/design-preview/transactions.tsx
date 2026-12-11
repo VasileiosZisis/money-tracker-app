@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { AccessibilityInfo, Keyboard, Modal, RefreshControl, TextInput } from "react-native";
+import { AccessibilityInfo, Keyboard, RefreshControl, TextInput, View } from "react-native";
 
-import { Action, Card, Content, Copy, DetailFrame, Feedback, MoneyRow, Segments, usePicker } from "@/components/native-ui";
+import { Action, Card, Columns, Content, Copy, Feedback, MoneyRow, Segments, usePicker } from "@/components/native-ui";
 import { TransactionFields } from "@/components/transaction-fields";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { formatLocalDate, formatMoney } from "@/finance/format";
 import { usePreview } from "./context";
-import { currentMonth, today, type Kind, type RecordItem } from "./fixtures";
-import { changeFilters, cleanFilters, completeFixtureTransaction, historyRows, holdFixtureTransaction, positiveAmount, removeTransaction, type Filters } from "./preview-model";
+import { currentMonth, type Kind, type RecordItem } from "./fixtures";
+import { changeFilters, cleanFilters, completeFixtureTransaction, historyRows, holdFixtureTransaction, positiveAmount, previewLocalDate, removeTransaction, type Filters } from "./preview-model";
 import { confirm, DateControl, hasPreviewData, MonthControl, PreviewDetail, ScreenState, useClassification } from "./preview-ui";
 
 const types = ["All", "Income", "Expense"] as const;
@@ -15,9 +15,13 @@ const entryTypes = ["Expense", "Income"] as const;
 const outcomes = ["Success", "Rejection", "Unknown outcome"] as const;
 const all = (label: string) => ({ id: "", label });
 export const signed = (row: RecordItem) => row.type === "Expense" ? formatMoney("-" + row.amount, "USD") : "+" + formatMoney(row.amount, "USD");
+const largeAmounts = [
+  { title: "Long classification name for a substantial recorded expense", subtitle: "Detailed subcategory / An extended merchant name", amount: "−US$999,999,999,999.99", icon: "expense" },
+  { title: "Long classification name for a substantial recorded income", subtitle: "Detailed subcategory / An extended source name", amount: "+US$999,999,999,999.99", icon: "income" },
+] as const;
 
 export function Transactions() {
-  const { data, setData, scene, open, historyTarget } = usePreview();
+  const { data, setData, scene, open, historyTarget, observeHistory } = usePreview();
   const classification = useClassification();
   const scroll = useWorkspaceScroll("Transactions");
   const picker = usePicker();
@@ -28,8 +32,10 @@ export function Transactions() {
   const [notice, setNotice] = useState("");
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(refreshTimer.current), []);
+  useEffect(() => { observeHistory(month, filters); }, [filters, month, observeHistory]);
   const rows = scene === "Empty" ? [] : historyRows(data.records, month, filters);
   const pending = data.pending;
+  const filtered = filters.type !== "All" || !!filters.category || !!filters.subcategory;
   const reviewingPending = pending?.date.startsWith(month) && filters.type === "All" && !filters.category && !filters.subcategory;
   const kind = filters.type === "All" ? undefined : filters.type;
   const categoryChoices = [all("All categories"), ...classification.options(kind, true)];
@@ -50,32 +56,40 @@ export function Transactions() {
   return <Content {...scroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
     <MonthControl month={month} choose={(value) => { setMonth(value); setLimit(4); }} />
     {pending && <Card title="Interrupted fictional save">
-      <Copy>{pending.type} · {signed(pending)} · {formatLocalDate(pending.date)} · {classification.name(pending.category)}</Copy>
+      <MoneyRow title={classification.name(pending.category)} subtitle={`${pending.type} · ${formatLocalDate(pending.date)}`} amount={signed(pending)} />
       {reviewingPending ? <Action label="Confirm reviewed" onPress={() => confirm("Resolve simulated save?",
-        "The fictional service recorded no transaction for this attempt. Resolving it enables a new entry.", "Confirm reviewed",
+        "The fictional service did not apply this attempt. Resolving it lets you continue recording transactions.", "Confirm reviewed",
         () => setData((state) => ({ ...state, pending: undefined })))} />
         : <Action label="Open month for review" onPress={() => { setMonth(pending.date.slice(0, 7)); setFilters(cleanFilters); setLimit(4); }} />}
     </Card>}
-    <Card title="Filters">
+    <Card>
       <Segments options={types} value={filters.type} choose={(value) => filter("type", value)} label="Transaction type" />
-      <Action label={categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category"} onPress={() => picker.open({
+      <Columns>
+      <View style={{ flex: 1 }}><Action kind="selector" label={categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category"} onPress={() => picker.open({
         title: "Filter by category", options: categoryChoices, selected: filters.category, choose: (id) => filter("category", id),
-      })} />
-      <Action label={subcategoryChoices.find(({ id }) => id === filters.subcategory)?.label ?? "Choose subcategory"} onPress={() => picker.open({
+      })} /></View>
+      <View style={{ flex: 1 }}><Action kind="selector" label={subcategoryChoices.find(({ id }) => id === filters.subcategory)?.label ?? "Choose subcategory"} onPress={() => picker.open({
         title: "Filter by subcategory", options: subcategoryChoices, selected: filters.subcategory, choose: (id) => filter("subcategory", id),
-      })} />
-      <Action label="Reset filters" onPress={() => { setFilters(cleanFilters); setLimit(4); }} />
+      })} /></View>
+      </Columns>
+      {filtered && <Action kind="text" label="Reset filters" onPress={() => { setFilters(cleanFilters); setLimit(4); }} />}
     </Card>
     <ScreenState />
+    {scene === "Long amounts" && <Card title="Fictional amount layout">
+      {largeAmounts.map((row) => <MoneyRow key={row.title} {...row} tone={row.icon === "expense" ? "destructive" : "success"} />)}
+    </Card>}
     {month !== currentMonth && hasPreviewData(scene) && scene !== "Empty" && <Feedback text="Historical drill-down uses sample rows. Complete transaction records are unavailable for this reference month." />}
     {notice && <Copy variant="small" accessibilityLiveRegion="polite">{notice}</Copy>}
-    {hasPreviewData(scene) && (!rows.length ? <Card><Feedback text="No fictional transactions match this month and filters." /></Card> :
-      [...new Set(rows.slice(0, limit).map((row) => row.date))].map((date) => <Card title={formatLocalDate(date)} key={date}>
+    {hasPreviewData(scene) && (!rows.length ? <Card><Feedback text={filtered ? "No fictional transactions match these filters." : "No fictional transactions in this month."} /></Card> :
+      [...new Set(rows.slice(0, limit).map((row) => row.date))].map((date) => <View key={date} style={{ gap: 5 }}>
+        <Copy variant="label" accessibilityRole="header">{formatLocalDate(date)}</Copy>
+        <Card>
         {rows.slice(0, limit).filter((row) => row.date === date).map((row) => <MoneyRow key={row.id}
           title={classification.name(row.category)} subtitle={[classification.sub(row.subcategory), row.source, row.note && "Has note"].filter(Boolean).join(" · ")}
-          amount={signed(row)} tone={row.type === "Expense" ? "destructive" : "success"}
+          amount={signed(row)} tone={row.type === "Expense" ? "destructive" : "success"} icon={row.type === "Expense" ? "expense" : "income"}
           onPress={() => open({ kind: "transaction", id: row.id })} />)}
-      </Card>))}
+        </Card>
+      </View>))}
     {hasPreviewData(scene) && rows.length > limit && <Action label="Load more" onPress={() => setLimit((count) => count + 4)} />}
     <Action label="Manage categories" onPress={() => open({ kind: "categories" })} />
     {picker.sheet}
@@ -106,10 +120,11 @@ export function TransactionDetail({ id, active }: { id?: string; active: boolean
 }
 
 export function TransactionEditor({ id, active }: { id?: string; active: boolean }) {
-  const { data, setData, nextId, close, goHistory, open, notify } = usePreview();
+  const { data, setData, nextId, close, goHistory, open, notify, transactionNotice } = usePreview();
   const classification = useClassification();
   const picker = usePicker();
   const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const today = previewLocalDate(data.zone);
   const [initial] = useState<RecordItem>(() => (!id || data.pending?.id === id ? data.pending : undefined)
     ?? data.records.find((row) => row.id === id) ?? { id: "", type: "Expense", category: "", amount: "", date: today, source: "", note: "" });
   const [draft, setDraft] = useState(initial);
@@ -121,7 +136,8 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const running = useRef(false);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const category = data.classifications.find((item) => item.id === draft.category);
+  const category = data.classifications.find((item) => item.id === draft.category && item.type === draft.type);
+  const subcategoryValid = !draft.subcategory || category?.children.some((child) => child.id === draft.subcategory);
   const pending = phase === "unknown";
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   function patch(change: Partial<RecordItem>) {
@@ -133,8 +149,9 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
     if (running.current) return;
     const amount = positiveAmount(draft.amount);
     const nextErrors = { ...(amount ? {} : { amount: "Enter a positive amount with up to two decimals." }),
-      ...(category ? {} : { category: "Choose a category." }) };
-    if (!amount || !category) {
+      ...(category ? {} : { category: "Choose a category." }),
+      ...(subcategoryValid ? {} : { subcategory: "This subcategory is unavailable. Choose another or select None." }) };
+    if (!amount || !category || !subcategoryValid) {
       setErrors(nextErrors);
       if (!amount) amountRef.current?.focus();
       return;
@@ -157,7 +174,7 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
       }
       const recordId = draft.id || nextId();
       setData((state) => completeFixtureTransaction(state, { ...draft, amount }, recordId, retry));
-      const message = "Fictional transaction saved.";
+      const message = transactionNotice({ ...draft, amount });
       AccessibilityInfo.announceForAccessibility(message);
       notify(message);
       close();
@@ -171,7 +188,8 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
     {notice && <Feedback text={notice} />}
     {phase === "saving" && <Feedback text="Confirming the simulated save…" busy />}
     {pending && <Card title="Save outcome unknown">
-      <Copy>{draft.type} · {formatMoney(draft.amount.replace(",", "."), "USD")} · {formatLocalDate(draft.date)} · {category?.name}</Copy>
+      <MoneyRow title={category?.name ?? "Category unavailable"} subtitle={`${draft.type} · ${formatLocalDate(draft.date)}`}
+        amount={signed({ ...draft, amount: draft.amount.replace(",", ".") })} />
       <Copy>Retry the same draft or review fictional history before making a replacement.</Copy>
       <Action label="Retry same save" onPress={() => submit(true)} kind="primary" />
       <Action label="Review interrupted save" onPress={() => goHistory(draft.date.slice(0, 7))} />
@@ -180,7 +198,7 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
       amount={draft.amount} date={`${draft.date === today ? "Today · " : ""}${formatLocalDate(draft.date)}`}
       source={draft.source ?? ""} note={draft.note ?? ""} update={(key, value) => patch({ [key]: value })}
       category={category?.name ?? "Choose category"} subcategory={classification.sub(draft.subcategory) ?? "None"}
-      canChooseSubcategory={!!category?.children.length}
+      canChooseSubcategory={!!category?.children.length || !!draft.subcategory}
       chooseCategory={() => picker.open({ title: `${draft.type} category`,
         options: [...classification.options(draft.type), ...(category?.archived ? [{ id: category.id, label: category.name, detail: "Existing archived assignment" }] : [])],
         selected: draft.category, choose: (value) => patch({ category: value, subcategory: value === draft.category ? draft.subcategory : undefined }) })}
@@ -194,10 +212,7 @@ export function TransactionEditor({ id, active }: { id?: string; active: boolean
       <Segments options={outcomes} value={outcome} choose={setOutcome} label="Simulated response" />
     </Card>}
     {picker.sheet}
-    {showDate && <Modal animationType="none" onRequestClose={() => setShowDate(false)}>
-      <DetailFrame preview title="Transaction date" close={() => setShowDate(false)}>
-        <DateControl date={draft.date} choose={(date) => { patch({ date }); setShowDate(false); }} />
-      </DetailFrame>
-    </Modal>}
+    {showDate && <DateControl date={draft.date} today={today} close={() => setShowDate(false)}
+      choose={(date) => { patch({ date }); setShowDate(false); }} />}
   </PreviewDetail>;
 }

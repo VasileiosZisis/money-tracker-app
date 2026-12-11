@@ -2,9 +2,10 @@
 
 **Status** — Active native parity plan. The Android MVP and owner-only production
 pilot completed on December 6, 2026. The owner approved the consolidated
-[Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) on December 10, 2026,
-and authorized Phase A implementation and review. Phase A implementation
-acceptance remains a separate owner gate.
+[Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) on December 10, 2026.
+After physical Android review of `d833ea0`, the owner approved the consolidated
+Phase A design refinements on December 11, 2026. Acceptance of the refined
+implementation remains open at the second Phase A owner-review gate.
 
 ## Objective and baseline
 

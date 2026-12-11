@@ -35,15 +35,15 @@ export const records: RecordItem[] = [
 ];
 export type Plan = {
   id: string; type: "Bill" | "Income"; name: string; category: string; subcategory?: string; day: string; amount: string;
-  source?: string; note?: string; inactive?: boolean; historical?: boolean; status?: "Overdue" | "Due today";
+  source?: string; note?: string; inactive?: boolean; historical?: boolean; eligibleMonth?: string;
 };
 export const templates: Plan[] = [
-  { id: "p1", type: "Bill", name: "Home utilities", category: "home", subcategory: "power", day: "8", amount: "850.00", status: "Overdue", source: "Town utility" },
+  { id: "p1", type: "Bill", name: "Home utilities", category: "home", subcategory: "power", day: "8", amount: "850.00", source: "Town utility" },
   { id: "p2", type: "Bill", name: "Rent", category: "home", subcategory: "rent", day: "3", amount: "1680.00", source: "Maple properties" },
-  { id: "p3", type: "Bill", name: "Rail allowance", category: "transport", subcategory: "rail", day: "10", amount: "65.00", status: "Due today" },
+  { id: "p3", type: "Bill", name: "Rail allowance", category: "transport", subcategory: "rail", day: "10", amount: "65.00" },
   { id: "p4", type: "Income", name: "Design retainer", category: "freelance", day: "6", amount: "500.00", source: "Fieldwork Studio" },
   { id: "p5", type: "Income", name: "December payroll", category: "salary", subcategory: "primary", day: "1", amount: "3600.00", source: "Juniper Co." },
-  { id: "p6", type: "Bill", name: "Old rail pass", category: "transport", day: "12", amount: "35.00", inactive: true },
+  { id: "p6", type: "Bill", name: "Old rail pass", category: "transport", day: "12", amount: "35.00", inactive: true, eligibleMonth: "2026-11" },
   { id: "p7", type: "Income", name: "Workshop fee", category: "freelance", day: "20", amount: "225.00" },
   { id: "p8", type: "Bill", name: "Guesthouse deposit", category: "travel", subcategory: "hotels", day: "5", amount: "200.00", inactive: true, historical: true },
 ];
@@ -85,6 +85,21 @@ export const cashFlow = [
 export const endingBalances = ["1560.00", "1410.00", "1410.00", "560.00", "840.00", "620.00",
   "350.00", "-10.00", "-180.00", "-180.00", "-480.00", "-1590.00"] as const;
 export const openingBalance = "1660.00";
+
+// Separate completed calendar-year ledger. Each year starts at the previous
+// year's ending balance. The reference Monthly Snapshot stays independent.
+export const fullYearLedger = {
+  "2023": { opening: "0.00", monthly: ["100.00", "200.00", "300.00", "400.00", "500.00", "600.00",
+    "700.00", "800.00", "900.00", "1000.00", "1100.00", "1200.00"] },
+  "2024": { opening: "1200.00", monthly: ["1150.00", "1100.00", "1050.00", "1000.00", "950.00", "900.00",
+    "850.00", "800.00", "750.00", "700.00", "650.00", "600.00"] },
+  "2025": { opening: "600.00", monthly: ["450.00", "300.00", "150.00", "0.00", "-150.00", "-300.00",
+    "-450.00", "-600.00", "-750.00", "-900.00", "-1050.00", "-1200.00"] },
+} as const;
+export const fullYearChanges = {
+  "2023/2023": "1200.00", "2023/2024": "600.00", "2023/2025": "-1200.00",
+  "2024/2024": "-600.00", "2024/2025": "-2400.00", "2025/2025": "-1800.00",
+} as const;
 // Reference net changes for each inclusive start/end pair. Index the row by
 // the starting month and the value within that row by the number of months.
 export const balanceChanges = [

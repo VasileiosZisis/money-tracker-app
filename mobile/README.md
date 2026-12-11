@@ -80,14 +80,17 @@ even if the flag is supplied.
 Use the drawer for Transactions, Categories, Planned and Settings. In Settings,
 Appearance chooses System, Light or Dark on this device. Fictional scenarios
 include empty records, an alternate realization above 100%, loading, read
-failure and limited history. **Reset fictional state** resets records, drafts,
+failure, limited history and stress rows for maximum amounts. Dashboard also
+offers alternate forecast and complete-year ledger examples. **Reset fictional state** resets records, drafts,
 workspace selections and scroll positions. It retains device appearance.
 Fictional writes update applicable lists and details. Reference financial
 summaries remain fixed and are labeled after edits. CSV uses the included sample
 and does not access device files. Exit Metro when finished.
 
 From the repository root, run `node --import tsx --test mobile/tests/phase-a.test.cjs`
-for the shell, fixture transitions, expense precision and preview boundary tests.
+for the shell, fixture transitions, expense precision, appearance persistence
+and preview boundary tests. The native shell and charts use the SDK 58 versions
+of React Native SVG, Gesture Handler, Reanimated and Worklets in the mobile lockfile.
 
 ## Run locally
 

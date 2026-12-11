@@ -47,7 +47,7 @@ export function AdjustmentEditor({ id, active }: { id?: string; active: boolean 
     {!!error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>}
     <Card title="Completed month">
       <MonthControl month={month} choose={setMonth} choices={completedMonths} />
-      <Field label="Positive amount · USD" amount value={amount} onChangeText={setAmount} keyboardType="decimal-pad" maxLength={16} />
+      <Field label="Positive amount" amount currency="USD" placeholder="0.00" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" maxLength={16} />
       <Field label="Note (optional)" multiline value={note} onChangeText={setNote} maxLength={500} />
     </Card>
     {original && <Action label="Delete adjustment" kind="danger" onPress={() => confirm("Delete adjustment?",

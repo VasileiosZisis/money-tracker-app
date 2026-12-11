@@ -18,21 +18,18 @@ export function TransactionFields({
   const [amountFocused, setAmountFocused] = useState(false);
   return <>
     <Card>
-      <Field label={`Amount · ${currency}`} amount value={amount} onChangeText={(text) => update("amount", text)}
+      <Field label={`Amount · ${currency}`} amount currency={currency} value={amount} onChangeText={(text) => update("amount", text)}
         inputRef={amountRef} autoFocus={autoFocus} keyboardType="decimal-pad" returnKeyType="done"
         onFocus={() => setAmountFocused(true)} onBlur={() => setAmountFocused(false)}
         maxLength={16} placeholder="0.00" editable={!disabled} error={errors?.amount} />
-      {Platform.OS === "ios" && amountFocused && <Action label="Dismiss keyboard" onPress={Keyboard.dismiss} />}
+      {Platform.OS === "ios" && amountFocused && <Action label="Dismiss keyboard" kind="text" onPress={Keyboard.dismiss} />}
     </Card>
     <Card title="Classification and date">
-      <Copy variant="small" tone="mutedForeground">Category</Copy>
-      <Action label={category} onPress={chooseCategory} disabled={disabled || !canChooseCategory} />
+      <Action label={category} fieldLabel="Category" kind="selector" onPress={chooseCategory} disabled={disabled || !canChooseCategory} />
       {errors?.category && <Copy tone="destructive" accessibilityLiveRegion="polite">{errors.category}</Copy>}
-      <Copy variant="small" tone="mutedForeground">Subcategory · optional</Copy>
-      <Action label={subcategory} onPress={chooseSubcategory} disabled={disabled || !canChooseSubcategory} />
+      <Action label={subcategory} fieldLabel="Subcategory · optional" kind="selector" onPress={chooseSubcategory} disabled={disabled || !canChooseSubcategory} />
       {errors?.subcategory && <Copy tone="destructive" accessibilityLiveRegion="polite">{errors.subcategory}</Copy>}
-      <Copy variant="small" tone="mutedForeground">Transaction date</Copy>
-      <Action label={date} onPress={chooseDate} disabled={disabled} />
+      <Action label={date} fieldLabel="Transaction date" kind="selector" onPress={chooseDate} disabled={disabled} />
       {errors?.date && <Copy tone="destructive" accessibilityLiveRegion="polite">{errors.date}</Copy>}
     </Card>
     <Card title="Optional details">

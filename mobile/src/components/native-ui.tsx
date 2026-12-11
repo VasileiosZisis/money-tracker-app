@@ -1,12 +1,14 @@
-import { createContext, use, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref } from "react";
+import { createContext, use, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref } from "react";
 import {
-  AccessibilityInfo, ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, useWindowDimensions, type ScrollViewProps, type TextInputProps, type TextProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAppearance } from "@/theme/appearance";
 import { tokens, type Palette } from "@/theme/colors";
+import { intactAmountWidth, isNumericDisplay, stackFinancialRow } from "./amount-layout";
+import { NativeIcon, type IconName } from "./native-icon";
 
 type NativeView = ComponentRef<typeof View>;
 const FocusScope = createContext<{
@@ -32,100 +34,169 @@ export function Copy({ variant = "body", tone = "foreground", style, ...props }:
 }) {
   const { palette, fontsLoaded } = useAppearance();
   const size = tokens.type[variant];
-  const numeric = variant === "money" || variant === "hero";
+  const numeric = variant === "money" || variant === "summary" || variant === "hero";
   const bold = variant === "title" || variant === "heading" || variant === "label";
   return <Text {...props} style={[{ color: palette[tone], fontSize: size, fontFamily: fontsLoaded ?
     numeric ? "JetBrainsMono_500Medium" : bold ? "Inter_600SemiBold" : "Inter_400Regular" : undefined,
     fontWeight: !fontsLoaded && bold ? "600" : undefined, fontVariant: numeric ? ["tabular-nums"] : undefined }, style]} />;
 }
 
-export function Card({ title, children, inset }: PropsWithChildren<{ title?: string; inset?: boolean }>) {
+export function Card({ title, children, inset, trailing, compact }: PropsWithChildren<{
+  title?: string; inset?: boolean | "tinted"; trailing?: ReactNode; compact?: boolean;
+}>) {
   const { palette } = useAppearance();
   return <View style={[styles.card, {
-    borderColor: palette.border, backgroundColor: inset ? palette.muted : palette.card, borderRadius: inset ? tokens.radius.inset : tokens.radius.card,
+    borderColor: palette.border, borderWidth: inset ? 0 : StyleSheet.hairlineWidth,
+    backgroundColor: inset === "tinted" ? palette.accent : inset ? palette.muted : palette.card,
+    borderRadius: inset ? tokens.radius.inset : tokens.radius.card, padding: inset || compact ? 12 : 16,
+    gap: compact ? 5 : 9,
   }]}>
-    {title && <Copy variant="heading" accessibilityRole="header">{title}</Copy>}
+    {title && (trailing ? <View style={styles.cardHeader}>
+      <Copy variant="heading" accessibilityRole="header" style={{ flexGrow: 1 }}>{title}</Copy>{trailing}
+    </View> : <Copy variant="heading" accessibilityRole="header">{title}</Copy>)}
     {children}
   </View>;
 }
 
-export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel }: {
-  label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger"; disabled?: boolean;
+export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel }: {
+  label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow"; disabled?: boolean;
   selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string;
+  icon?: IconName; fieldLabel?: string;
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
   const target = useRef<NativeView>(null);
+  const { fontScale, width } = useWindowDimensions();
+  const row = kind === "selector" || kind === "sheetRow";
+  const stacked = !!fieldLabel && (fontScale > 1.25 || width < 360);
+  const understated = kind === "text" || kind === "icon" || row;
+  const tone = kind === "primary" ? "primaryForeground" : kind === "danger" ? "destructive" :
+    selected || kind === "text" ? "primary" : "foreground";
   return <Pressable ref={(view) => {
     target.current = view;
     controlRef?.(view);
-  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, selected }} disabled={disabled}
+  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, label].join(", ") : label)} accessibilityState={{ disabled, selected }} disabled={disabled}
     onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [styles.action, {
-      borderColor: selected ? palette.primary : palette.border, opacity: disabled ? 0.55 : pressed ? 0.75 : 1,
-      backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : palette.surface,
-    }]}>
-    <Copy variant="label" tone={kind === "primary" ? "primaryForeground" : kind === "danger" ? "destructive" : selected ? "primary" : "foreground"}
-      style={{ textAlign: "center" }}>{label}</Copy>
+      borderColor: selected ? palette.primary : palette.border,
+      borderWidth: understated ? 0 : StyleSheet.hairlineWidth, opacity: disabled ? 0.46 : pressed ? 0.72 : 1,
+      backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : undefined,
+      alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined,
+    }, row && styles.selector, stacked && { flexWrap: "wrap" }]}>
+    {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
+    {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
+    {kind !== "icon" && <Copy variant="label" tone={tone}
+      style={{ textAlign: row ? "left" : "center", flex: row ? 1 : undefined, flexShrink: 1 }}>{label}</Copy>}
+    {kind === "selector" && <NativeIcon name="down" color={palette.mutedForeground} size={16} />}
   </Pressable>;
 }
 
-export function Segments<T extends string>({ options, value, choose, label }: {
-  options: readonly T[]; value: T; choose: (value: T) => void; label: string;
+export function Segments<T extends string>({ options, value, choose, label, icons }: {
+  options: readonly T[]; value: T; choose: (value: T) => void; label: string; icons?: Partial<Record<T, IconName>>;
 }) {
-  const { fontScale } = useWindowDimensions();
-  const basis = fontScale > 1.25 ? "100%" : "24%";
-  return <View accessibilityLabel={label} style={styles.segments}>
-    {options.map((item) => <View key={item} style={{ flexGrow: 1, flexBasis: basis }}>
-      <Action label={item} selected={value === item} onPress={() => choose(item)} />
-    </View>)}
+  const { palette } = useAppearance();
+  const { fontScale, width: screen } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const longest = Math.max(...options.map((item) => item.length));
+  const stacked = (longest * 6.7 * fontScale + (icons ? 30 : 14)) * options.length > (width || screen - 64);
+  return <View accessibilityLabel={label} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    style={[styles.segments, { backgroundColor: palette.muted }, stacked && { flexDirection: "column" }]}>
+    {options.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityLabel={item}
+      accessibilityState={{ selected: value === item }} onPress={() => { if (item !== value) choose(item); }}
+      style={({ pressed }) => [styles.segment, !stacked && { flex: 1 }, value === item && { backgroundColor: palette.surface }, pressed && { opacity: 0.72 }]}>
+      {icons?.[item] && <NativeIcon name={icons[item]} color={value === item ? palette.primary : palette.mutedForeground} size={16} />}
+      <Copy variant="label" tone={value === item ? "primary" : "mutedForeground"} style={{ textAlign: "center", flexShrink: 1 }}>{item}</Copy>
+    </Pressable>)}
   </View>;
 }
 
-export function Field({ label, error, amount, inputRef, style, multiline, ...input }: TextInputProps & {
-  label: string; error?: string; amount?: boolean; inputRef?: Ref<ComponentRef<typeof TextInput>>;
+export function Field({ label, error, amount, currency, inputRef, style, multiline, ...input }: TextInputProps & {
+  label: string; error?: string; amount?: boolean; currency?: string; inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }) {
   const { palette, fontsLoaded } = useAppearance();
+  const { fontScale } = useWindowDimensions();
+  const symbol = currency && new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+    .formatToParts(0).find((part) => part.type === "currency")?.value;
+  const editable = <TextInput {...input} multiline={multiline} ref={inputRef} accessibilityLabel={label} placeholderTextColor={palette.mutedForeground}
+    selectionColor={palette.primary} style={[styles.input, {
+      borderColor: error ? palette.destructive : palette.border, color: palette.foreground,
+      fontFamily: fontsLoaded ? amount ? "JetBrainsMono_500Medium" : "Inter_400Regular" : undefined,
+      minHeight: multiline ? 74 : 48, textAlignVertical: multiline ? "top" : "center",
+    }, amount && { textAlign: "center", fontSize: tokens.type.hero, borderBottomWidth: 0, paddingHorizontal: 2,
+      width: intactAmountWidth(input.value || input.placeholder || "0.00", tokens.type.hero, fontScale) + 12, flexShrink: 1 }, style]} />;
   return <View style={{ gap: 6 }}>
     <Copy variant="label" style={amount && { textAlign: "center" }}>{label}</Copy>
-    <TextInput {...input} multiline={multiline} ref={inputRef} accessibilityLabel={label} placeholderTextColor={palette.mutedForeground}
-      selectionColor={palette.primary} style={[styles.input, {
-        borderColor: error ? palette.destructive : palette.border, backgroundColor: palette.surface, color: palette.foreground,
-        fontFamily: fontsLoaded ? amount ? "JetBrainsMono_500Medium" : "Inter_400Regular" : undefined,
-        minHeight: multiline ? 80 : 48, textAlignVertical: multiline ? "top" : "center",
-      }, amount && { textAlign: "center", fontSize: tokens.type.hero }, style]} />
+    {amount ? <View style={styles.amountInput}>
+      {symbol && <Copy variant="summary" accessible={false} tone="mutedForeground">{symbol}</Copy>}
+      {editable}
+    </View> : editable}
     {error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>}
   </View>;
 }
 
-export function Metric({ label, value, hero, tone }: {
-  label: string; value: string; hero?: boolean; tone?: "success" | "destructive" | "primary" | "foreground";
+export function Amount({ value, size = "money", tone }: {
+  value: string; size?: "money" | "summary" | "hero"; tone?: "success" | "destructive" | "warning" | "primary" | "foreground";
 }) {
-  return <View style={{ gap: 4, flexShrink: 1 }}>
-    <Copy variant="small" tone="mutedForeground">{label}</Copy>
-    <Copy selectable variant={hero ? "hero" : "money"} tone={tone ?? (value.startsWith("−") || value.startsWith("-") ? "destructive" : "foreground")}>{value}</Copy>
+  const { fontScale, width: screen } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  if (!isNumericDisplay(value)) return <Copy variant="label" tone={tone ?? "mutedForeground"}>{value}</Copy>;
+  const intrinsic = intactAmountWidth(value, tokens.type[size], fontScale);
+  const overflow = intrinsic > (width || screen - 64);
+  const content = <Copy selectable variant={size} numberOfLines={1} tone={tone ?? (/^[−-]/.test(value) ? "destructive" : "foreground")}
+    style={overflow ? { minWidth: intrinsic } : undefined}>{value}</Copy>;
+  return <View style={{ maxWidth: "100%", minWidth: 0 }} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    {overflow ? <ScrollView horizontal accessibilityLabel={value} accessibilityHint="Swipe horizontally to see the full amount"
+      showsHorizontalScrollIndicator nestedScrollEnabled>{content}</ScrollView> : content}
   </View>;
 }
 
-export function MoneyRow({ title, subtitle, amount, tone, onPress }: {
+export function Metric({ label, value, hero, tone, size }: {
+  label: string; value: string; hero?: boolean; size?: "money" | "summary" | "hero"; tone?: "success" | "destructive" | "primary" | "foreground";
+}) {
+  return <View style={{ gap: 4, flexShrink: 1 }}>
+    <Copy variant="small" tone="mutedForeground">{label}</Copy>
+    <Amount value={value} size={size ?? (hero ? "hero" : "money")} tone={tone} />
+  </View>;
+}
+
+export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status, statusTone, accessibilityHint, selected }: {
   title: string; subtitle?: string; amount?: string; tone?: "success" | "destructive" | "warning" | "foreground"; onPress?: () => void;
+  icon?: IconName; status?: string; statusTone?: "success" | "warning" | "destructive" | "mutedForeground"; accessibilityHint?: string; selected?: boolean;
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
   const target = useRef<NativeView>(null);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: screen } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const available = (width || screen - 64) - (icon ? 28 : 0) - (onPress ? 19 : 0);
+  const stacked = !!amount && stackFinancialRow(amount, title, available, fontScale);
+  const amountWidth = amount && isNumericDisplay(amount) ? intactAmountWidth(amount, tokens.type.money, fontScale) : undefined;
   const content = <>
-    <View style={{ flexShrink: 1, gap: 3 }}>
-      <Copy variant="label">{title}</Copy>
-      {subtitle && <Copy variant="small" tone="mutedForeground">{subtitle}</Copy>}
+    {icon && <NativeIcon name={icon} color={palette[tone ?? "mutedForeground"]} size={18} />}
+    <View style={[styles.rowBody, stacked && { flexDirection: "column", alignItems: "flex-start", gap: 3 }]}>
+      <View style={{ flexShrink: 1, gap: 3 }}>
+        <Copy variant="label">{title}</Copy>
+        {subtitle && <Copy variant="small" tone="mutedForeground">{subtitle}</Copy>}
+        {status && <StatusLine text={status} tone={statusTone} />}
+      </View>
+      {amount && <View style={stacked ? { width: "100%" } : { minWidth: amountWidth, flexShrink: 0 }}>
+        <Amount value={amount} tone={tone} />
+      </View>}
     </View>
-    {amount && <Copy variant="money" tone={tone} style={{ flexShrink: 1 }}>{amount}</Copy>}
+    {onPress && <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />}
   </>;
-  const style = [
-    styles.row, { borderTopColor: palette.border },
-    fontScale > 1.25 && { flexDirection: "column" as const, alignItems: "flex-start" as const, gap: 6 },
-  ];
-  return onPress ? <Pressable ref={target} style={style} onPress={() => { focus?.remember(target.current); onPress(); }} accessibilityRole="button"
-    accessibilityLabel={[title, subtitle, amount].filter(Boolean).join(", ")}>{content}</Pressable> : <View style={style}>{content}</View>;
+  const props = { style: [styles.row, { borderTopColor: palette.border }, selected && { backgroundColor: palette.accent }],
+    onLayout: ({ nativeEvent }: Parameters<NonNullable<React.ComponentProps<typeof View>["onLayout"]>>[0]) => setWidth(nativeEvent.layout.width) };
+  return onPress ? <Pressable {...props} ref={target} onPress={() => { focus?.remember(target.current); onPress(); }} accessibilityRole="button"
+    accessibilityState={{ selected }} accessibilityLabel={[title, subtitle, status, amount].filter(Boolean).join(", ")}
+    accessibilityHint={accessibilityHint}>{content}</Pressable> : <View {...props}>{content}</View>;
+}
+
+export function StatusLine({ text, tone = "mutedForeground" }: { text: string; tone?: "success" | "warning" | "destructive" | "mutedForeground" }) {
+  const { palette } = useAppearance();
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+    <NativeIcon name={tone === "success" ? "check" : tone === "mutedForeground" ? "planned" : "attention"} color={palette[tone]} size={14} />
+    <Copy variant="small" tone={tone} style={{ flexShrink: 1 }}>{text}</Copy>
+  </View>;
 }
 
 export function Feedback({ text, busy, retry }: { text: string; busy?: boolean; retry?: () => void }) {
@@ -137,8 +208,11 @@ export function Feedback({ text, busy, retry }: { text: string; busy?: boolean; 
   </View>;
 }
 
-export function Content({ contentContainerStyle, ...props }: ScrollViewProps) {
-  return <ScrollView {...props} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, contentContainerStyle]} />;
+export function Content({ contentContainerStyle, nativeHeaderInset = 0, ...props }: ScrollViewProps & {
+  nativeHeaderInset?: number; ref?: Ref<ComponentRef<typeof ScrollView>>;
+}) {
+  return <ScrollView {...props} keyboardShouldPersistTaps="handled"
+    contentContainerStyle={[styles.content, nativeHeaderInset > 0 && { paddingTop: nativeHeaderInset + tokens.space.gutter }, contentContainerStyle]} />;
 }
 
 export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview }: PropsWithChildren<{
@@ -148,7 +222,7 @@ export function DetailFrame({ title, close, footer, children, closeLabel = "Back
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.background }}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={[styles.detailHeader, { borderBottomColor: palette.border, backgroundColor: palette.surface }]}>
-        <Action label={closeLabel} onPress={close} />
+        <Action label={closeLabel} onPress={close} icon={closeLabel === "Close" ? "close" : "back"} kind="icon" />
         <View style={{ flex: 1 }}><Copy variant="title" accessibilityRole="header">{title}</Copy></View>
       </View>
       {preview && <PreviewLabel />}
@@ -166,15 +240,12 @@ export function PreviewLabel() {
 }
 
 export type Choice = { id: string; label: string; detail?: string };
-export function Picker({ title, options, selected, choose, close, ordered }: {
-  title: string; options: readonly Choice[]; selected?: string; choose: (id: string) => void; close: () => void; ordered?: boolean;
-}) {
+export function SelectionSheet({ title, children, close }: PropsWithChildren<{ title: string; close: () => void }>) {
   const { palette } = useAppearance();
+  const focus = use(FocusScope);
+  const [opener] = useState(() => focus?.previous() ?? null);
   const closeButton = useRef<NativeView>(null);
-  const [query, setQuery] = useState("");
-  const search = query.trim().toLocaleLowerCase();
-  const visible = options.filter((item) => [item.label, item.detail].some((value) => value?.toLocaleLowerCase().includes(search)));
-  if (!ordered) visible.sort((a, b) => Number(Boolean(a.id)) - Number(Boolean(b.id)) || a.label.localeCompare(b.label));
+  useEffect(() => () => focusControl(opener), [opener]);
   return <Modal transparent animationType="none" onRequestClose={close} onShow={() => focusControl(closeButton.current)}>
     <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end", backgroundColor: palette.scrim }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -182,36 +253,44 @@ export function Picker({ title, options, selected, choose, close, ordered }: {
       <SafeAreaView edges={["bottom", "left", "right"]} accessibilityViewIsModal style={{
         maxHeight: "85%", borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: palette.surface,
       }}>
-        <View style={styles.detailHeader}>
+        <View style={[styles.detailHeader, { borderBottomColor: palette.border }]}>
           <View style={{ flex: 1 }}><Copy accessibilityRole="header" variant="heading">{title}</Copy></View>
-          <Action label="Close" onPress={close} controlRef={(view) => { closeButton.current = view; }} />
+          <Action label="Close" kind="icon" icon="close" onPress={close} controlRef={(view) => { closeButton.current = view; }} />
         </View>
-        <Content contentContainerStyle={{ paddingTop: 4 }}>
-          <Field label="Search" value={query} onChangeText={setQuery} />
-          {!visible.length && <Feedback text="No matching options." />}
-          {visible.map((item) => <MoneyRow key={item.id} title={item.label}
-            subtitle={[item.id === selected ? "Selected" : undefined, item.detail].filter(Boolean).join(" · ")}
-            onPress={() => { Keyboard.dismiss(); choose(item.id); close(); }} />)}
-        </Content>
+        {children}
       </SafeAreaView>
     </KeyboardAvoidingView>
   </Modal>;
 }
 
+export function Picker({ title, options, selected, choose, close, ordered, searchable = true }: {
+  title: string; options: readonly Choice[]; selected?: string; choose: (id: string) => void; close: () => void; ordered?: boolean; searchable?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLocaleLowerCase();
+  const visible = options.filter((item) => [item.label, item.detail].some((value) => value?.toLocaleLowerCase().includes(search)));
+  if (!ordered) visible.sort((a, b) => Number(Boolean(a.id)) - Number(Boolean(b.id)) || a.label.localeCompare(b.label));
+  return <SelectionSheet title={title} close={close}>
+        <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingTop: 4, gap: 3 }]}
+          data={visible} keyExtractor={(item) => item.id}
+          ListHeaderComponent={searchable ? <Field label="Search" value={query} onChangeText={setQuery} /> : undefined}
+          ListEmptyComponent={<Feedback text="No matching options." />}
+          renderItem={({ item }) => <Action label={item.detail ? `${item.label} · ${item.detail}` : item.label}
+            accessibilityLabel={item.label + (item.detail ? ", " + item.detail : "")} kind="sheetRow"
+            selected={item.id === selected} icon={item.id === selected ? "check" : undefined}
+            onPress={() => { Keyboard.dismiss(); choose(item.id); close(); }} />}
+        />
+  </SelectionSheet>;
+}
+
 export function usePicker() {
   const [picker, setPicker] = useState<Omit<Parameters<typeof Picker>[0], "close"> | null>(null);
-  const focus = use(FocusScope);
-  const opener = useRef<NativeView>(null);
   return {
     open: (props: Omit<Parameters<typeof Picker>[0], "close">) => {
-      opener.current = focus?.previous() ?? null;
       Keyboard.dismiss();
       setPicker(props);
     },
-    sheet: picker && <Picker {...picker} close={() => {
-      setPicker(null);
-      focusControl(opener.current);
-    }} />,
+    sheet: picker && <Picker {...picker} close={() => setPicker(null)} />,
   };
 }
 export function percentWidth(value: number): `${number}%` {
@@ -224,15 +303,36 @@ export function Bar({ width, color }: { width: number; color?: Palette["charts"]
   </View>;
 }
 
+export function MonthStepper({ label, previous, next, open }: { label: string; previous?: () => void; next?: () => void; open: () => void }) {
+  const { palette } = useAppearance();
+  return <View style={[styles.month, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+    <Action label="Previous month" icon="back" kind="icon" disabled={!previous} onPress={previous ?? (() => {})} />
+    <View style={{ flex: 1 }}><Action label={label} kind="selector" onPress={open} /></View>
+    <Action label="Next month" icon="chevron" kind="icon" disabled={!next} onPress={next ?? (() => {})} />
+  </View>;
+}
+
+export function Columns({ children }: PropsWithChildren) {
+  const { fontScale, width } = useWindowDimensions();
+  return <View style={{ flexDirection: fontScale > 1.25 || width < 360 ? "column" : "row", gap: 8 }}>{children}</View>;
+}
+
 export const styles = StyleSheet.create({
-  content: { padding: tokens.space.gutter, paddingBottom: 24, gap: 14 },
-  segments: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  card: { padding: 16, borderWidth: StyleSheet.hairlineWidth, gap: 12 },
+  content: { padding: tokens.space.gutter, paddingBottom: 24, gap: tokens.space.related },
+  segments: { flexDirection: "row", gap: 3, borderRadius: 10, paddingHorizontal: 3, paddingVertical: 2 },
+  segment: { minHeight: 48, paddingHorizontal: 6, paddingVertical: 5, flexDirection: "row", gap: 5,
+    alignItems: "center", justifyContent: "center", borderRadius: 8 },
+  card: { gap: 9 },
+  cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
   action: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.control, minHeight: 48, minWidth: 48,
-    paddingHorizontal: 10, paddingVertical: 8, justifyContent: "center", alignItems: "center" },
+    paddingHorizontal: 10, paddingVertical: 6, gap: 7, flexDirection: "row", justifyContent: "center", alignItems: "center" },
+  selector: { justifyContent: "flex-start", paddingHorizontal: 8 },
+  month: { flexDirection: "row", alignItems: "center", borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   row: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    minHeight: 48, gap: 8, paddingVertical: 10 },
-  input: { borderWidth: 1, borderRadius: tokens.radius.control, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+    minHeight: 48, gap: 7, paddingVertical: 7 },
+  rowBody: { flex: 1, minWidth: 0, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
+  input: { borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 3, paddingVertical: 8, fontSize: 16 },
+  amountInput: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
   detailHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 4, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   detailFooter: { paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
 });

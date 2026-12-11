@@ -3,14 +3,14 @@ import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { JetBrainsMono_500Medium } from "@expo-google-fonts/jetbrains-mono/500Medium";
 import { useFonts } from "expo-font";
-import { createContext, use, useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { createContext, use, useEffect, useState, type PropsWithChildren } from "react";
 import { Appearance, useColorScheme } from "react-native";
 
 import { colors, type Palette } from "./colors";
+import { createPreferencePersistence, type Preference } from "./preference-persistence";
 
 const preferenceKey = "cashcontour.appearance";
-export const appearances = ["System", "Light", "Dark"] as const;
-type Preference = typeof appearances[number];
+export { appearances } from "./preference-persistence";
 const Theme = createContext<{
   palette: Palette;
   dark: boolean;
@@ -23,25 +23,17 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   const scheme = useColorScheme();
   const [preference, setPreference] = useState<Preference>("System");
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_600SemiBold, JetBrainsMono_500Medium });
-  const changed = useRef(false);
-  const write = useRef(Promise.resolve());
-  useEffect(() => {
-    let active = true;
-    void AsyncStorage.getItem(preferenceKey).then((value) => {
-      if (!active || changed.current) return;
-      if (value === "System" || value === "Light" || value === "Dark") setPreference(value);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
+  const [persistence] = useState(() => createPreferencePersistence(
+    () => AsyncStorage.getItem(preferenceKey), (value) => AsyncStorage.setItem(preferenceKey, value)));
+  useEffect(() => persistence.restore(setPreference), [persistence]);
+  useEffect(() => () => Appearance.setColorScheme("auto"), []);
   useEffect(() => {
     Appearance.setColorScheme(preference === "System" ? "auto" : preference === "Dark" ? "dark" : "light");
-    return () => { Appearance.setColorScheme("auto"); };
   }, [preference]);
   const dark = preference === "System" ? scheme === "dark" : preference === "Dark";
   function choose(value: Preference) {
-    changed.current = true;
     setPreference(value);
-    write.current = write.current.then(() => AsyncStorage.setItem(preferenceKey, value)).catch(() => undefined);
+    void persistence.save(value);
   }
   return <Theme.Provider value={{ palette: colors[dark ? "dark" : "light"], dark, fontsLoaded, preference, choose }}>{children}</Theme.Provider>;
 }

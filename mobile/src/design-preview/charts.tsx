@@ -1,95 +1,153 @@
 import { useState } from "react";
-import { View, type GestureResponderEvent } from "react-native";
+import { View, useWindowDimensions } from "react-native";
+import { GestureDetector, usePanGesture, useTapGesture, useExclusiveGestures } from "react-native-gesture-handler";
+import Svg, { Circle, Line, Rect, Text } from "react-native-svg";
 
-import { Action, Copy, percentWidth, usePicker } from "@/components/native-ui";
+import { Action, Amount, Card, Copy, MoneyRow, percentWidth, usePicker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
+import { chartAxis, chartIndexAt, chartLabelIndices } from "./chart-geometry";
 
-type Point = { label: string; values: readonly number[]; detail: string; incomplete?: boolean };
-const height = 145;
+type Point = {
+  label: string;
+  tickLabel?: string;
+  values: readonly (number | null)[];
+  detail: string;
+  exact?: readonly { label: string; value: string }[];
+  incomplete?: boolean;
+};
 
-export function InspectChart({ points, names, onInspect, onDrill, vertical, reference }: {
+const axisMoney = new Intl.NumberFormat(undefined, {
+  style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+const monthAxis = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit", timeZone: "UTC" });
+export const chartMonth = (month: string) => monthAxis.format(new Date(month + "-01T00:00:00Z"));
+
+export function InspectChart({ points, names, selectedIndex, onInspect, onDrill, vertical, reference, semanticMoney, showLegend = true }: {
   points: readonly Point[]; names: readonly string[]; onInspect?: (index: number) => void; onDrill?: (index: number) => void;
-  vertical?: boolean; reference?: number;
+  vertical?: boolean; reference?: number; selectedIndex?: number; showLegend?: boolean; semanticMoney?: boolean;
 }) {
   const { palette } = useAppearance();
   const picker = usePicker();
+  const seriesColors = semanticMoney ? [palette.success, palette.destructive] : palette.charts;
+  const { fontScale, width: screen } = useWindowDimensions();
   const [picked, setPicked] = useState<number>();
-  const [width, setWidth] = useState(0);
-  const index = Math.min(picked ?? points.length - 1, points.length - 1);
+  const [measured, setMeasured] = useState(0);
+  const index = Math.min(selectedIndex ?? picked ?? points.length - 1, points.length - 1);
   const selected = points[index];
-  if (!selected) return null;
-  const values = points.flatMap((point) => point.values);
-  const minimum = Math.min(0, ...values);
-  const maximum = Math.max(1, ...values, reference ?? 0);
-  const scale = (y: number) => height - 12 - (y - minimum) / (maximum - minimum) * (height - 24);
-  const plotWidth = Math.max(0, width - 18);
-  const dx = (i: number) => 9 + (points.length === 1 ? plotWidth / 2 : i / (points.length - 1) * plotWidth);
-  function choose(i: number) { setPicked(i); onInspect?.(i); }
-  function touch(event: GestureResponderEvent) {
-    if (!plotWidth) return;
-    choose(Math.min(points.length - 1, Math.max(0, Math.round((event.nativeEvent.locationX - 9) / plotWidth * (points.length - 1)))));
+  const values = points.flatMap((point) => point.values.filter((value): value is number => value !== null));
+  if (reference !== undefined) values.push(reference);
+  const axis = chartAxis(values, vertical);
+  const labelSize = 10 * Math.min(fontScale, 1.5);
+  const width = measured || Math.max(160, screen - 64);
+  const left = Math.max(...axis.ticks.map((tick) => axisLabel(tick).length)) * labelSize * 0.67 + 8;
+  const right = Math.max(left + 25, width - 18);
+  const plotWidth = right - left;
+  const top = 10;
+  const bottom = names.length === 1 && !vertical ? 102 : 132;
+  const scale = (y: number) => bottom - (y - axis.low) / (axis.high - axis.low) * (bottom - top);
+  const dx = (i: number) => points.length === 1 ? (left + right) / 2 : left + i / (points.length - 1) * plotWidth;
+  function choose(i: number) {
+    if (i === index) return;
+    setPicked(i);
+    onInspect?.(i);
   }
+  const selectAt = (x: number) => choose(chartIndexAt(x, left, right, points.length));
+  const pan = usePanGesture({ runOnJS: true, activeOffsetX: [-8, 8], failOffsetY: [-8, 8],
+    onActivate: (event) => selectAt(event.x), onUpdate: (event) => selectAt(event.x) });
+  const tap = useTapGesture({ runOnJS: true, maxDistance: 8, onActivate: (event) => selectAt(event.x) });
+  const gesture = useExclusiveGestures(pan, tap);
+  if (!selected) return <Copy tone="mutedForeground">No chart values available.</Copy>;
+  const partial = points.some((point) => point.incomplete);
+  const activeX = dx(index);
+  const barWidth = Math.min(20, plotWidth / points.length * 0.55);
+  const labelIndexes = chartLabelIndices(points.length, plotWidth, 57 * Math.min(fontScale, 1.5));
+  const inspect = () => picker.open({ title: "Chart values", ordered: true,
+    options: points.map((point, i) => ({ id: String(i), label: point.label + (point.incomplete ? " · Incomplete" : ""), detail: point.detail })),
+    selected: String(index), choose: (value) => choose(Number(value)) });
 
   return <>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+    {showLegend && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {names.map((name, i) => <View key={name} style={{ gap: 5, flexDirection: "row", alignItems: "center" }}>
-        <View style={{ height: 3, width: 15, backgroundColor: palette.charts[i] }} />
+        <View style={{ height: 3, width: 14, backgroundColor: seriesColors[i] }} />
         <Copy variant="small" tone="mutedForeground">{name}</Copy>
       </View>)}
-    </View>
-    <View accessible={false} importantForAccessibility="no-hide-descendants" onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-      onStartShouldSetResponder={() => true} onResponderGrant={touch} onResponderMove={touch}
-      style={{ height, borderBottomWidth: 1, borderColor: palette.border, position: "relative" }}>
-      {width > 0 && <View pointerEvents="none" style={{ flex: 1 }}>
-        <View style={{ position: "absolute", top: scale(0), left: 0, right: 0, height: 1, backgroundColor: palette.border }} />
-        {reference !== undefined && <View style={{ position: "absolute", top: scale(reference), left: 0, right: 0,
-          borderTopWidth: 1, borderStyle: "dashed", borderColor: palette.mutedForeground }} />}
-        {points.map((point, i) => point.values.map((value, series) => {
-          const color = palette.charts[series % palette.charts.length];
-          const x = dx(i);
-          const y = scale(value);
-          const next = points[i + 1];
-          const nx = dx(i + 1);
-          const ny = next ? scale(next.values[series]) : y;
-          const thickness = 2;
-          const length = Math.hypot(nx - x, ny - y);
-          const angle = Math.atan2(ny - y, nx - x);
-          const barWidth = Math.min(18, plotWidth / points.length * 0.62);
-          return <View key={point.label + series}>
-            {vertical ? <View style={{ position: "absolute", left: x - barWidth / 2, top: y,
-              width: barWidth, height: Math.max(2, scale(0) - y), borderTopLeftRadius: 3, borderTopRightRadius: 3,
-              borderWidth: point.incomplete ? 1 : 0, borderColor: color,
-              backgroundColor: point.incomplete ? palette.surface : color, opacity: index === i ? 1 : 0.68 }} /> : <>
-              {next && <View style={{ position: "absolute", top: (y + ny) / 2 - thickness / 2, left: (x + nx - length) / 2, width: length,
-                height: thickness, transform: [{ rotate: `${angle}rad` }], backgroundColor: next.incomplete ? "transparent" : color,
-                borderStyle: next.incomplete ? "dashed" : "solid", borderTopWidth: next.incomplete ? 2 : 0, borderColor: color }} />}
-              <View style={{ position: "absolute", top: y - 4, left: x - 4, width: 8, height: 8, borderRadius: 4, borderWidth: 2,
-                backgroundColor: point.incomplete ? palette.surface : color, borderColor: index === i ? palette.foreground : color }} />
-            </>}
-          </View>;
-        }))}
-      </View>}
-    </View>
-    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-      <Copy variant="small" tone="mutedForeground" style={{ flexShrink: 1 }}>{points[0].label}</Copy>
-      {points.length > 1 && <Copy variant="small" tone="mutedForeground" style={{ flexShrink: 1, textAlign: "right" }}>{points[points.length - 1].label}</Copy>}
-    </View>
-    <Copy accessibilityLiveRegion="polite">{selected.label}{selected.incomplete ? " · Incomplete month" : ""}{"\n"}{selected.detail}</Copy>
-    <Action label="Inspect chart values" onPress={() => picker.open({ title: "Chart values", ordered: true,
-      options: points.map((point, i) => ({ id: String(i), label: point.label, detail: point.detail })),
-      selected: String(index), choose: (value) => choose(Number(value)) })} />
-    {onDrill && <Action label="View transactions for this period" onPress={() => onDrill(index)} />}
+      {partial && <Copy variant="small" tone="mutedForeground">◌ Incomplete month · actuals to date</Copy>}
+      {reference !== undefined && <Copy variant="small" tone="mutedForeground">┄ Typical</Copy>}
+    </View>}
+    <GestureDetector gesture={gesture}>
+      <View collapsable={false} importantForAccessibility="no-hide-descendants"
+        onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}>
+        <Svg width={width} height={bottom + labelSize + 14} pointerEvents="none">
+          {axis.ticks.map((tick) => <Line key={tick} x1={left} x2={width - 1} y1={scale(tick)} y2={scale(tick)}
+            stroke={tick === 0 ? palette.mutedForeground : palette.border} strokeWidth={tick === 0 ? 1.4 : 0.7} />)}
+          {axis.ticks.map((tick) => <Text key={tick} x={left - 5} y={scale(tick) + labelSize * 0.33}
+            textAnchor="end" fill={palette.mutedForeground} fontSize={labelSize}>{axisLabel(tick)}</Text>)}
+          {reference !== undefined && <Line x1={left} x2={width} y1={scale(reference)} y2={scale(reference)}
+            stroke={palette.mutedForeground} strokeWidth={1.2} strokeDasharray="4 4" />}
+          <Line x1={activeX} x2={activeX} y1={top} y2={bottom} stroke={palette.foreground} opacity={0.45} strokeDasharray="2 3" />
+          {points.map((point, i) => point.values.map((value, series) => {
+            if (value === null || !Number.isFinite(value)) return null;
+            const key = i + "-" + series;
+            const color = seriesColors[series % seriesColors.length];
+            const x = dx(i);
+            const y = scale(value);
+            if (vertical) {
+              const zero = scale(0);
+              return <Rect key={key} x={x - barWidth / 2} y={Math.min(y, zero) - (value === 0 ? 1 : 0)}
+                width={barWidth} height={Math.max(1, Math.abs(zero - y))} rx={2} fill={point.incomplete ? palette.surface : color}
+                stroke={color} strokeWidth={point.incomplete ? 1.5 : 0} strokeDasharray={point.incomplete ? "3 2" : undefined}
+                opacity={i === index ? 1 : 0.68} />;
+            }
+            const next = points[i + 1]?.values[series];
+            return <Line key={key} x1={x} y1={y} x2={next != null && Number.isFinite(next) ? dx(i + 1) : x}
+              y2={next != null && Number.isFinite(next) ? scale(next) : y} stroke={color} strokeWidth={2}
+              strokeDasharray={point.incomplete || points[i + 1]?.incomplete ? "5 4" : undefined} />;
+          }))}
+          {!vertical && points.map((point, i) => point.values.map((value, series) => {
+            const isolated = points[i - 1]?.values[series] == null && points[i + 1]?.values[series] == null;
+            if (value === null || !Number.isFinite(value) || (points.length > 8 && i !== index && !point.incomplete && !isolated)) return null;
+            const color = seriesColors[series % seriesColors.length];
+            return <Circle key={i + "-" + series} cx={dx(i)} cy={scale(value)} r={i === index ? 4.5 : 3}
+              fill={point.incomplete ? palette.surface : color} stroke={i === index ? palette.foreground : color} strokeWidth={1.4} />;
+          }))}
+          {labelIndexes.map((i, order) => <Text key={i} x={order === labelIndexes.length - 1 && order !== 0 ? width - 2 : dx(i)}
+            y={bottom + labelSize + 5} textAnchor={order === 0 && labelIndexes.length > 1 ? "start" :
+              order === labelIndexes.length - 1 && order !== 0 ? "end" : "middle"}
+            fill={palette.mutedForeground} fontSize={labelSize}>{points[i].tickLabel ?? points[i].label}</Text>)}
+        </Svg>
+      </View>
+    </GestureDetector>
+    {!selected.exact && names.length === 1 && !onDrill ? <MoneyRow
+      title={selected.label} accessibilityHint="Inspect chart values" amount={selected.detail} onPress={inspect} /> : <Card inset>
+      <Action kind="selector" label={selected.label + (selected.incomplete ? " · Incomplete" : "")}
+        accessibilityLabel={`Inspect chart values, ${selected.label}`} onPress={inspect} />
+      <View accessibilityLiveRegion="polite">
+        {selected.exact ? selected.exact.map(({ label, value }) => <MoneyRow key={label} title={label} amount={value} />) :
+          names.length === 1 ? <Amount value={selected.detail} /> : <Copy>{selected.detail}</Copy>}
+      </View>
+      {onDrill && <Action kind="text" label="View transactions for this period" onPress={() => onDrill(index)} />}
+    </Card>}
     {picker.sheet}
   </>;
 }
 
-export function RangeGraphic({ middleStart, middleEnd, median }: { middleStart: number; middleEnd: number; median: number }) {
+function axisLabel(value: number) {
+  const absolute = Math.abs(value);
+  if (absolute < 1000) return axisMoney.format(value);
+  const [unit, divisor] = absolute >= 1e9 ? ["B", 1e9] as const
+    : absolute >= 1e6 ? ["M", 1e6] as const : ["k", 1000] as const;
+  return (value < 0 ? "−" : "") + "$" + Number((absolute / divisor).toPrecision(4)) + unit;
+}
+
+export function RangeGraphic({ middleStart, middleEnd, median, collapsed }: {
+  middleStart: number; middleEnd: number; median: number; collapsed?: boolean;
+}) {
   const { palette } = useAppearance();
-  return <View importantForAccessibility="no-hide-descendants" style={{ height: 24, justifyContent: "center" }}>
-    <View style={{ height: 2, backgroundColor: palette.mutedForeground }} />
+  return <View importantForAccessibility="no-hide-descendants" style={{ height: 24, marginHorizontal: 2, justifyContent: "center" }}>
+    {!collapsed && <View style={{ height: 2, backgroundColor: palette.mutedForeground }} />}
     <View style={{ position: "absolute", left: percentWidth(middleStart), width: percentWidth(middleEnd - middleStart),
-      height: 12, borderRadius: 4, backgroundColor: palette.accent }} />
-    <View style={{ position: "absolute", left: percentWidth(median), height: 22, width: 3, backgroundColor: palette.primary }} />
+      minWidth: 3, height: 12, borderRadius: 4, backgroundColor: palette.accent }} />
+    <View style={{ position: "absolute", left: percentWidth(median), marginLeft: -1.5, height: 22, width: 3, backgroundColor: palette.primary }} />
   </View>;
 }
 
