@@ -26,8 +26,7 @@ export function settleDrawer(open: boolean, progress: number, velocityX: number,
   return open ? progress > 0.62 : progress >= 0.34;
 }
 
-export function isDrawerEdge(x: number, android: boolean) {
-  "worklet";
+export function drawerEdgeHitSlop(android: boolean) {
   // Start just inside the system Back area on Android. System gestures keep priority.
-  return x >= (android ? 14 : 0) && x <= 38;
+  return android ? { left: -14, width: 24 } : { left: 0, width: 38 };
 }

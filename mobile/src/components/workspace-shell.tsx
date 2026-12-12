@@ -1,10 +1,10 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren } from "react";
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren } from "react";
 import {
   AccessibilityInfo, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from "react-native";
-import { GestureDetector, GestureHandlerRootView, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
-import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -13,7 +13,7 @@ import { Action, Copy, PreviewLabel } from "@/components/native-ui";
 import { NativeIcon, type IconName } from "@/components/native-icon";
 import { accountCalendar } from "@/finance/calendar-context";
 import { useAppearance } from "@/theme/appearance";
-import { addDiameter, addTop, fittedNotch, isDrawerEdge, settleDrawer } from "./shell-geometry";
+import { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } from "./shell-geometry";
 import { trackHeader, visibleHeader } from "./scroll-direction";
 
 export const workspaces = ["Dashboard", "Transactions", "Categories", "Planned", "Settings", "Insights"] as const;
@@ -33,6 +33,32 @@ const fastEase = Easing.out(Easing.cubic);
 const timing = { duration: 250, easing: fastEase, reduceMotion: ReduceMotion.System };
 const android = Platform.OS === "android";
 
+function useDrawerPan({ fromOpen, enabled, width, offset, origin, show, finish }: {
+  fromOpen: boolean; enabled: boolean; width: number; offset: SharedValue<number>; origin: SharedValue<number>;
+  show: () => void; finish: (open: boolean) => void;
+}) {
+  return useMemo(() => Gesture.Pan().enabled(enabled).failOffsetY([-15, 15]).maxPointers(1)
+    .activeOffsetX(fromOpen ? -10 : 10).failOffsetX(fromOpen ? 10 : -10)
+    .hitSlop(fromOpen ? 0 : drawerEdgeHitSlop(android))
+    .onStart((event) => {
+      "worklet";
+      cancelAnimation(offset);
+      origin.set(offset.get() - event.translationX / width);
+      if (!fromOpen) scheduleOnRN(show);
+    })
+    .onUpdate((event) => {
+      "worklet";
+      offset.set(Math.max(0, Math.min(1, origin.get() + event.translationX / width)));
+    })
+    .onEnd((event, success) => {
+      "worklet";
+      const open = settleDrawer(fromOpen, offset.get(), event.velocityX, !success);
+      offset.set(withSpring(open ? 1 : 0,
+        { duration: 280, dampingRatio: 1, overshootClamping: true, reduceMotion: ReduceMotion.System },
+        (finished) => { if (finished) scheduleOnRN(finish, open); }));
+    }), [enabled, finish, fromOpen, offset, origin, show, width]);
+}
+
 export function WorkspaceShell({ current, go, add, preview, covered, localDate, pinHeader, notice, children }: PropsWithChildren<{
   current: Workspace; go: (workspace: Workspace) => void; add: () => void; preview?: boolean; covered?: boolean;
   localDate?: string; pinHeader?: boolean; notice?: string;
@@ -43,7 +69,6 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
   const drawerWidth = Math.min(width * 0.84, 336);
   const drawerOffset = useSharedValue(0);
   const drawerOrigin = useSharedValue(0);
-  const targetOpen = useSharedValue(false);
   const [drawer, setDrawer] = useState(false);
   const [screenReader, setScreenReader] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -58,6 +83,9 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
   }
   const headerOffset = useSharedValue(0);
   const motion = useRef({ workspace: current, state: visibleHeader, maximum: 0 });
+  useLayoutEffect(() => {
+    motion.current = { workspace: current, state: visibleHeader, maximum: 0 };
+  }, [current]);
   const menu = useRef<ComponentRef<typeof View>>(null);
   const titleRef = useRef<ComponentRef<typeof Text>>(null);
   const closeButton = useRef<ComponentRef<typeof View>>(null);
@@ -123,58 +151,24 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
       focusReturn.current = "menu";
       mountDrawer();
     }
-    targetOpen.set(open);
     drawerOffset.set(withTiming(open ? 1 : 0, { ...timing, duration: reducedMotion ? 0 : 250 }, (finished) => {
       if (finished) scheduleOnRN(open ? finishOpening : finishClosing);
     }));
-  }, [drawerOffset, finishClosing, finishOpening, mountDrawer, reducedMotion, targetOpen]);
+  }, [drawerOffset, finishClosing, finishOpening, mountDrawer, reducedMotion]);
   useEffect(() => {
     if (!drawer || covered) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => { tapDrawer(false); return true; });
     return () => subscription.remove();
   }, [drawer, covered, tapDrawer]);
 
-  const edgePan = usePanGesture({
-    enabled: !covered && !screenReader, activeOffsetX: 10, failOffsetX: -10, failOffsetY: [-15, 15], maxPointers: 1,
-    onTouchesDown: (event) => {
-      const touch = event.changedTouches[0];
-      if (targetOpen.get() || drawerOffset.get() > 0.05 || !touch || !isDrawerEdge(touch.absoluteX, android)) {
-        GestureStateManager.fail(event.handlerTag);
-      }
-    },
-    onActivate: (event) => {
-      cancelAnimation(drawerOffset);
-      drawerOrigin.set(drawerOffset.get() - event.translationX / drawerWidth);
-      scheduleOnRN(mountDrawer);
-    },
-    onUpdate: (event) => {
-      drawerOffset.set(Math.max(0, Math.min(1, drawerOrigin.get() + event.translationX / drawerWidth)));
-    },
-    onDeactivate: (event) => {
-      const open = settleDrawer(false, drawerOffset.get(), event.velocityX, event.canceled);
-      targetOpen.set(open);
-      drawerOffset.set(withSpring(open ? 1 : 0,
-        { duration: 280, dampingRatio: 1, overshootClamping: true, reduceMotion: ReduceMotion.System },
-        (finished) => { if (finished) scheduleOnRN(open ? finishOpening : finishClosing); }));
-    },
-  });
-  const closePan = usePanGesture({
-    enabled: drawer && !screenReader, activeOffsetX: -10, failOffsetX: 10, failOffsetY: [-15, 15], maxPointers: 1,
-    onActivate: (event) => {
-      cancelAnimation(drawerOffset);
-      drawerOrigin.set(drawerOffset.get() - event.translationX / drawerWidth);
-    },
-    onUpdate: (event) => {
-      drawerOffset.set(Math.max(0, Math.min(1, drawerOrigin.get() + event.translationX / drawerWidth)));
-    },
-    onDeactivate: (event) => {
-      const open = settleDrawer(true, drawerOffset.get(), event.velocityX, event.canceled);
-      targetOpen.set(open);
-      drawerOffset.set(withSpring(open ? 1 : 0,
-        { duration: 280, dampingRatio: 1, overshootClamping: true, reduceMotion: ReduceMotion.System },
-        (finished) => { if (finished) scheduleOnRN(open ? finishOpening : finishClosing); }));
-    },
-  });
+  const finishGesture = useCallback((open: boolean) => {
+    if (open) finishOpening();
+    else finishClosing();
+  }, [finishClosing, finishOpening]);
+  const pan = { enabled: !covered && !screenReader, width: drawerWidth, offset: drawerOffset, origin: drawerOrigin,
+    show: mountDrawer, finish: finishGesture };
+  const edgePan = useDrawerPan({ ...pan, fromOpen: false });
+  const closePan = useDrawerPan({ ...pan, fromOpen: true });
 
   function resetHeader(workspace: Workspace) {
     motion.current = { workspace, state: visibleHeader, maximum: 0 };

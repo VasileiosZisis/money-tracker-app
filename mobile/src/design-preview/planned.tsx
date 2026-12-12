@@ -42,7 +42,7 @@ export function Planned() {
       status={monthly ? [formatLocalDate(scheduled(month, plan.day)), status, record ?
         ["Actual", (record.amount !== plan.amount || month < currentMonth) && `${plannedLabel} ${usd(plan.amount)}`].filter(Boolean).join(" · ") : plannedLabel].join(" · ") :
         `Day ${plan.day} each month · ${filter}`}
-      statusTone={status === "Overdue" ? "warning" : record ? "success" : undefined}
+      statusTone={monthly && status === "Overdue" ? "warning" : record ? "success" : undefined}
       icon={plan.type === "Bill" ? "planned" : "income"} amount={usd(record?.amount ?? plan.amount)}
       onPress={() => open(monthly ? { kind: "monthly-plan", id: plan.id, month } : { kind: "template", id: plan.id })} />;
   }

@@ -130,10 +130,10 @@ export function Dashboard() {
       {(!comparable || balancePoints.length === 0) && adjustments}
     </Card>
     <MonthControl month={month} choose={setMonth} />
-    <Card title="Monthly Snapshot">
-      <Copy variant="small" tone="mutedForeground">{isCurrent ? "Actual activity through Dec 10, 2026" : "Completed month"}</Copy>
+    <Card compact title="Monthly Snapshot">
       {loaded && <>
         <Metric hero label={isCurrent ? "Net left now" : "Actual monthly result"} value={empty ? "$0.00" : usd(point[2])} />
+        <Copy variant="small" tone="mutedForeground">{isCurrent ? "Actual activity through Dec 10, 2026" : "Completed month"}</Copy>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20 }}>
           <Metric label="Actual income" value={empty ? "$0.00" : usd(point[0])} tone="success" />
           <Metric label="Actual expenses" value={empty ? "$0.00" : usd(point[1])} />

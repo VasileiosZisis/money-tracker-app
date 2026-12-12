@@ -5,7 +5,7 @@ const test = require("node:test");
 
 const { trackHeader, visibleHeader } = require("../src/components/scroll-direction.ts");
 const { intactAmountWidth, isNumericDisplay, stackFinancialRow } = require("../src/components/amount-layout.ts");
-const { addDiameter, addTop, fittedNotch, isDrawerEdge, settleDrawer } = require("../src/components/shell-geometry.ts");
+const { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } = require("../src/components/shell-geometry.ts");
 const { chartAxis, chartIndexAt, chartLabelIndices } = require("../src/design-preview/chart-geometry.ts");
 const { accountCalendar } = require("../src/finance/calendar-context.ts");
 const { createPreferencePersistence } = require("../src/theme/preference-persistence.ts");
@@ -48,10 +48,8 @@ test("notch uses the same center as Add and drawer settling respects cancellatio
     assert.equal(notch.centerY, addTop + addDiameter / 2);
     assert.equal(notch.radius - addDiameter / 2, 6);
   }
-  assert.equal(isDrawerEdge(0, true), false);
-  assert.equal(isDrawerEdge(16, true), true);
-  assert.equal(isDrawerEdge(55, true), false);
-  assert.equal(isDrawerEdge(0, false), true);
+  assert.deepEqual(drawerEdgeHitSlop(true), { left: -14, width: 24 });
+  assert.deepEqual(drawerEdgeHitSlop(false), { left: 0, width: 38 });
   assert.equal(settleDrawer(false, 0.75, 1200, true), false);
   assert.equal(settleDrawer(true, 0.2, -1200, true), true);
   assert.equal(settleDrawer(false, 0.2, 0, false), false);
