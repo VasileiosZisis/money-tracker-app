@@ -1,13 +1,14 @@
-import { createContext, use, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref } from "react";
+import { setStringAsync } from "expo-clipboard";
+import { createContext, use, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from "react";
 import {
   AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Text, TextInput, View, useWindowDimensions, type ScrollViewProps, type TextInputProps, type TextProps,
+  Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps, type TextInputProps, type TextProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAppearance } from "@/theme/appearance";
 import { tokens, type Palette } from "@/theme/colors";
-import { intactAmountWidth, isNumericDisplay, stackFinancialRow } from "./amount-layout";
+import { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } from "./amount-layout";
 import { segmentsStack, selectorPairGap, selectorPairWidths } from "./control-layout";
 import { NativeIcon, type IconName } from "./native-icon";
 
@@ -24,9 +25,12 @@ export function ControlFocusProvider({ children }: PropsWithChildren) {
   </FocusScope.Provider>;
 }
 
-function focusControl(view: NativeView | null) {
-  if (view) void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
-    if (enabled) setTimeout(() => AccessibilityInfo.sendAccessibilityEvent(view, "focus"), 100);
+function focusControl(target: () => NativeView | null) {
+  void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
+    if (enabled) setTimeout(() => {
+      const view = target();
+      if (view) AccessibilityInfo.sendAccessibilityEvent(view, "focus");
+    }, 100);
   });
 }
 
@@ -182,33 +186,120 @@ export function Field({ label, error, amount, currency, inputRef, style, multili
   </View>;
 }
 
-export function Amount({ value, size = "money", tone }: {
-  value: string; size?: "money" | "summary" | "hero"; tone?: "success" | "destructive" | "warning" | "primary" | "foreground";
-}) {
+type AmountSize = "money" | "summary" | "hero";
+type AmountTone = "success" | "destructive" | "warning" | "primary" | "foreground";
+
+function useAmountLayout(value: string | undefined, size: AmountSize, monetary: boolean) {
+  const { fontsLoaded } = useAppearance();
   const { fontScale, width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
-  if (!isNumericDisplay(value)) return <Copy variant="label" tone={tone ?? "mutedForeground"}>{value}</Copy>;
-  const intrinsic = intactAmountWidth(value, tokens.type[size], fontScale);
-  const overflow = intrinsic > (width || screen - 64);
-  const content = <Copy selectable variant={size} numberOfLines={1} tone={tone ?? (/^[−-]/.test(value) ? "destructive" : "foreground")}>{value}</Copy>;
-  return <View style={{ maxWidth: "100%", minWidth: 0 }} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-    {overflow ? <ScrollView horizontal accessibilityLabel={value} accessibilityHint="Swipe horizontally to see the full amount"
+  const [measurement, setMeasurement] = useState<{ key: string; width: number }>();
+  const numeric = !!value && isNumericDisplay(value);
+  const estimate = numeric ? intactAmountWidth(value, tokens.type[size], fontScale) : 0;
+  const key = `${fontScale}/${fontsLoaded}/${size}/${value}`;
+  const naturalWidth = measurement?.key === key ? measurement.width : undefined;
+  const inspection = monetary && needsAmountInspection(naturalWidth, width);
+  const probe = monetary && numeric && naturalWidth === undefined &&
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.labelProbe}>
+      <View style={styles.labelProbeContent}>
+        <Copy key={key} variant={size} numberOfLines={1} onTextLayout={({ nativeEvent }) => {
+          const measuredWidth = nativeEvent.lines[0]?.width;
+          if (measuredWidth) setMeasurement({ key, width: measuredWidth });
+        }}>{value}</Copy>
+      </View>
+    </View>;
+  return {
+    numeric, inspection, probe, naturalWidth, estimate,
+    overflow: (naturalWidth ?? estimate) > (width || screen - 64),
+    onLayout: ({ nativeEvent }: LayoutChangeEvent) => setWidth(nativeEvent.layout.width),
+  };
+}
+
+function amountTone(value: string, tone?: AmountTone) {
+  return tone ?? (/^[−-]/.test(value) ? "destructive" : "foreground");
+}
+
+function AmountLine({ value, size, tone, layout }: {
+  value: string; size: AmountSize; tone?: AmountTone; layout: ReturnType<typeof useAmountLayout>;
+}) {
+  if (!layout.numeric) return <Copy variant="label" tone={tone ?? "mutedForeground"}>{value}</Copy>;
+  const content = <Copy selectable variant={size} numberOfLines={1} tone={amountTone(value, tone)}>{value}</Copy>;
+  return <View style={{ maxWidth: "100%", minWidth: 0 }} onLayout={layout.onLayout}>
+    {layout.probe}
+    {layout.overflow ? <ScrollView horizontal accessibilityLabel={value} accessibilityHint="Swipe horizontally to see the full amount"
       showsHorizontalScrollIndicator persistentScrollbar nestedScrollEnabled>{content}</ScrollView> : content}
   </View>;
 }
 
-export function Metric({ label, value, hero, tone, size }: {
-  label: string; value: string; hero?: boolean; size?: "money" | "summary" | "hero"; tone?: "success" | "destructive" | "primary" | "foreground";
+function AmountInspection({ value, label, tone }: { value: string; label?: string; tone?: AmountTone }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<NativeView>(null);
+  return <>
+    <Action label="View full amount" kind="text" accessibilityLabel={label ? `View full amount, ${label}` : undefined}
+      controlRef={(view) => { opener.current = view; }} onPress={() => setOpen(true)} />
+    {open && <AmountInspectionSheet value={value} tone={tone} opener={opener} close={() => setOpen(false)} />}
+  </>;
+}
+
+function AmountInspectionSheet({ value, tone, opener, close }: {
+  value: string; tone?: AmountTone; opener: RefObject<NativeView | null>; close: () => void;
+}) {
+  const exactAmount = useRef<NativeView>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const [copying, setCopying] = useState(false);
+
+  function reportCopy(message: string) {
+    setCopyStatus(message);
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  }
+
+  async function copyExactAmount() {
+    setCopying(true);
+    try {
+      const copied = await setStringAsync(value, { android: { isSensitive: true }, ios: { localOnly: true } });
+      reportCopy(copied ? "Exact amount copied." : "Could not copy the amount. Try again.");
+    } catch {
+      reportCopy("Could not copy the amount. Try again.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return <SelectionSheet title="Full amount" close={close} initialFocus={exactAmount} restoreFocusTo={opener}>
+    <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.content}>
+      <View ref={exactAmount} accessible accessibilityLabel={value} onAccessibilityEscape={close} style={styles.inspectedAmount}>
+        <Copy variant="money" tone={amountTone(value, tone)} textBreakStrategy="simple" style={{ textAlign: "center" }}>
+          {amountWithInspectionBreaks(value)}
+        </Copy>
+      </View>
+      <Action label="Copy exact amount" kind="primary" disabled={copying} onPress={() => { void copyExactAmount(); }} />
+      {copyStatus && <Copy variant="small" accessibilityLiveRegion="polite">{copyStatus}</Copy>}
+    </ScrollView>
+  </SelectionSheet>;
+}
+
+export function Amount({ value, size = "money", tone, label, monetary = true }: {
+  value: string; size?: AmountSize; tone?: AmountTone; label?: string; monetary?: boolean;
+}) {
+  const layout = useAmountLayout(value, size, monetary);
+  return <>
+    <AmountLine value={value} size={size} tone={tone} layout={layout} />
+    {layout.inspection && <AmountInspection value={value} label={label} tone={tone} />}
+  </>;
+}
+
+export function Metric({ label, value, hero, tone, size, monetary }: {
+  label: string; value: string; hero?: boolean; size?: AmountSize; tone?: AmountTone; monetary?: boolean;
 }) {
   return <View style={{ gap: 4, flexShrink: 1 }}>
     <Copy variant="small" tone="mutedForeground">{label}</Copy>
-    <Amount value={value} size={size ?? (hero ? "hero" : "money")} tone={tone} />
+    <Amount value={value} size={size ?? (hero ? "hero" : "money")} tone={tone} label={label} monetary={monetary} />
   </View>;
 }
 
-export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status, statusTone, accessibilityHint, selected }: {
+export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status, statusTone, accessibilityHint, selected, monetary = true }: {
   title: string; subtitle?: string; amount?: string; tone?: "success" | "destructive" | "warning" | "foreground"; onPress?: () => void;
-  icon?: IconName; status?: string; statusTone?: "success" | "warning" | "destructive" | "mutedForeground"; accessibilityHint?: string; selected?: boolean;
+  icon?: IconName; status?: string; statusTone?: "success" | "warning" | "destructive" | "mutedForeground"; accessibilityHint?: string; selected?: boolean; monetary?: boolean;
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
@@ -216,11 +307,12 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
   const target = useRef<NativeView>(null);
   const { fontScale, width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
+  const amountLayout = useAmountLayout(amount, "money", monetary);
   const rowWidth = width || screen - 64;
   const available = rowWidth - (icon ? 28 : 0) - (onPress ? 19 : 0);
   const stacked = !!amount && stackFinancialRow(amount, title, available, fontScale);
-  const amountWidth = amount && isNumericDisplay(amount) ? intactAmountWidth(amount, tokens.type.money, fontScale) : undefined;
-  const useCardPadding = stacked && amountWidth && amountWidth > rowWidth;
+  const amountWidth = amountLayout.numeric ? amountLayout.estimate : undefined;
+  const useCardPadding = stacked && Math.max(amountWidth ?? 0, amountLayout.naturalWidth ?? 0) > rowWidth;
   const content = <>
     <View style={styles.rowLine}>
       {icon && <NativeIcon name={icon} color={palette[tone ?? "mutedForeground"]} size={18} />}
@@ -231,20 +323,23 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
           {status && <StatusLine text={status} tone={statusTone} />}
         </View>
         {amount && !stacked && <View style={{ minWidth: amountWidth, flexShrink: 0 }}>
-          <Amount value={amount} tone={tone} />
+          <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
         </View>}
       </View>
       {onPress && <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />}
     </View>
     {amount && stacked && <View style={useCardPadding ? { marginHorizontal: -Math.max(0, cardPadding - 3) } : undefined}>
-      <Amount value={amount} tone={tone} />
+      <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
     </View>}
   </>;
   const props = { style: [styles.row, { borderTopColor: palette.border }, selected && { backgroundColor: palette.accent }],
     onLayout: ({ nativeEvent }: Parameters<NonNullable<React.ComponentProps<typeof View>["onLayout"]>>[0]) => setWidth(nativeEvent.layout.width) };
-  return onPress ? <Pressable {...props} ref={target} onPress={() => { focus?.remember(target.current); onPress(); }} accessibilityRole="button"
-    accessibilityState={{ selected }} accessibilityLabel={[title, subtitle, status, amount].filter(Boolean).join(", ")}
-    accessibilityHint={accessibilityHint}>{content}</Pressable> : <View {...props}>{content}</View>;
+  return <>
+    {onPress ? <Pressable {...props} ref={target} onPress={() => { focus?.remember(target.current); onPress(); }} accessibilityRole="button"
+      accessibilityState={{ selected }} accessibilityLabel={[title, subtitle, status, amount].filter(Boolean).join(", ")}
+      accessibilityHint={accessibilityHint}>{content}</Pressable> : <View {...props}>{content}</View>}
+    {amount && amountLayout.inspection && <AmountInspection value={amount} label={title} tone={tone} />}
+  </>;
 }
 
 export function StatusLine({ text, tone = "mutedForeground" }: { text: string; tone?: "success" | "warning" | "destructive" | "mutedForeground" }) {
@@ -296,17 +391,20 @@ export function PreviewLabel() {
 }
 
 export type Choice = { id: string; label: string; detail?: string };
-export function SelectionSheet({ title, children, close }: PropsWithChildren<{ title: string; close: () => void }>) {
+export function SelectionSheet({ title, children, close, initialFocus, restoreFocusTo }: PropsWithChildren<{
+  title: string; close: () => void; initialFocus?: RefObject<NativeView | null>; restoreFocusTo?: RefObject<NativeView | null>;
+}>) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
   const [opener] = useState(() => focus?.previous() ?? null);
   const closeButton = useRef<NativeView>(null);
-  useEffect(() => () => focusControl(opener), [opener]);
-  return <Modal transparent animationType="none" onRequestClose={close} onShow={() => focusControl(closeButton.current)}>
+  useEffect(() => () => focusControl(() => restoreFocusTo ? restoreFocusTo.current : opener), [opener, restoreFocusTo]);
+  return <Modal transparent animationType="none" onRequestClose={close}
+    onShow={() => focusControl(() => initialFocus?.current ?? closeButton.current)}>
     <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end", backgroundColor: palette.scrim }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
-      <SafeAreaView edges={["bottom", "left", "right"]} accessibilityViewIsModal style={{
+      <SafeAreaView edges={["bottom", "left", "right"]} accessibilityViewIsModal onAccessibilityEscape={close} style={{
         maxHeight: "85%", borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: palette.surface,
       }}>
         <View style={[styles.detailHeader, { borderBottomColor: palette.border }]}>
@@ -392,6 +490,7 @@ export const styles = StyleSheet.create({
   rowBody: { flex: 1, minWidth: 0, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
   input: { borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 3, paddingVertical: 8, fontSize: 16 },
   amountInput: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
+  inspectedAmount: { marginHorizontal: -8 },
   detailHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 4, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   detailFooter: { paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
 });

@@ -164,7 +164,7 @@ export function Dashboard() {
     <Card title="Planning & Forecast">
       {scene === "Over 100%" && isCurrent ? <>
         <Feedback text="Alternate December 2026 forecast scenario. Only the realization comparison is available." />
-        <Metric label="Planned-income realization" value={realization.realization} />
+        <Metric label="Planned-income realization" value={realization.realization} monetary={false} />
         <Bar width={realization.realizationWidth} />
         <Copy>{realization.received} received of {realization.planned} planned.</Copy>
       </> : isCurrent && comparable ? <>
@@ -184,7 +184,7 @@ export function Dashboard() {
           <Copy>{outlook.paceChange}</Copy>
         </Card>
         <Card inset title="Planned-income realization">
-          <Metric label="Received vs planned" value={realization.realization} />
+          <Metric label="Received vs planned" value={realization.realization} monetary={false} />
           <Bar width={realization.realizationWidth} /><Copy>{realization.received} received of {realization.planned} planned.</Copy>
         </Card>
       </> : loaded && <Feedback text="Forecast metrics are unavailable for this month or scenario." />}

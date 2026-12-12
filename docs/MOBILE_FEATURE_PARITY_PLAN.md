@@ -7,8 +7,11 @@ After physical Android review of `d833ea0`, the owner approved the consolidated
 Phase A design refinements on December 11, 2026. The owner subsequently
 completed the second physical Android review of `c6920cb` with all 29
 checklist items satisfactory and approved the nine final polishing corrections.
-Phase A implementation acceptance remains open at the final owner-acceptance
-gate. The signed physical iOS release gate remains mandatory.
+The final physical Android review of `b2a56f3` then recorded all eight
+checklist items as satisfactory, with no additional visual or interaction
+issues reported. The owner approved the conditional **View full amount**
+accessibility fallback. Formal Phase A implementation acceptance remains open.
+The signed physical iOS release gate remains mandatory.
 
 ## Objective and baseline
 
@@ -67,6 +70,15 @@ Exercise the six workspaces and contextual Add flow using an isolated native
 preview with fictional records, while keeping the live native MVP operational.
 The [native dependency advisory record](MOBILE_DEPENDENCY_ADVISORIES.md)
 documents the SVG-related transitive findings for release review.
+
+The shared monetary display implements the conditional **View full amount**
+sheet for measured overflow. The Android emulator verified the correction in
+Light and Dark at 320 dp and 339 dp with 145% text scale, including ordinary
+values, signed maxima and localized formats. Exact clipboard round-trip,
+separate row activation, Close and Android Back passed. Lint, typecheck and
+62 targeted tests passed. TalkBack, VoiceOver and iOS rendering remain open.
+Retain the fresh EAS archive inspection and signed physical iOS release gates.
+See the [design verification record](MOBILE_DESIGN_SPEC.md#114-final-amount-inspection-verification).
 
 **Accept when** the owner has reviewed the implemented representative flows
 against the [review matrix](MOBILE_DESIGN_SPEC.md#112-representative-review-matrix),

@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { trackHeader, visibleHeader } = require("../src/components/scroll-direction.ts");
-const { intactAmountWidth, isNumericDisplay, stackFinancialRow } = require("../src/components/amount-layout.ts");
+const { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } = require("../src/components/amount-layout.ts");
 const { segmentsStack, selectorPairWidths } = require("../src/components/control-layout.ts");
 const { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } = require("../src/components/shell-geometry.ts");
 const { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } = require("../src/design-preview/chart-geometry.ts");
@@ -82,6 +82,28 @@ test("financial row width accounts for signs, long currencies and increased text
   assert.equal(stackFinancialRow(max, "A long category name", 225, 1.45), true);
   assert.equal(stackFinancialRow("$10.00", "Rent", 270, 1), false);
   assert.ok(intactAmountWidth(max, 16, 1.45) > intactAmountWidth(max, 16, 1));
+});
+
+test("amount inspection requires actual overflow after responsive row spacing", () => {
+  const usd = 297;
+  assert.equal(needsAmountInspection(undefined, 290), false);
+  assert.equal(needsAmountInspection(usd, 0), false);
+  assert.equal(needsAmountInspection(usd, 290), true);
+  assert.equal(needsAmountInspection(usd, 297), false);
+  assert.equal(needsAmountInspection(usd, 309), false);
+  assert.equal(needsAmountInspection(310, 309), true);
+  assert.equal(needsAmountInspection(56, 290), false);
+});
+
+test("amount sheet break opportunities preserve complete decimal groups across currency formats", () => {
+  const usd = "−US$999,999,999,999.99";
+  assert.equal(amountWithInspectionBreaks(usd), "−US$999,\u200b999,\u200b999,\u200b999.99");
+  const french = "-999\u00a0999\u00a0999\u00a0999,99\u00a0$\u00a0US";
+  assert.equal(amountWithInspectionBreaks(french), "-999\u00a0\u200b999\u00a0\u200b999\u00a0\u200b999,99\u00a0$\u00a0US");
+  const arabic = "\u200f٩٩٩٬٩٩٩٬٩٩٩٬٩٩٩٫٩٩\u00a0ج.م.\u200f";
+  assert.equal(amountWithInspectionBreaks(arabic).replaceAll("\u200b", ""), arabic);
+  assert.match(amountWithInspectionBreaks(arabic), /٬\u200b٩٩٩٫٩٩/u);
+  assert.equal(amountWithInspectionBreaks("$42.50"), "$42.50");
 });
 
 test("classification selectors reserve more width for subcategories and stack with long or scaled labels", () => {

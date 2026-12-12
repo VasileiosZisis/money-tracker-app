@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { AccessibilityInfo, Keyboard, RefreshControl, TextInput, View } from "react-native";
+import { AccessibilityInfo, Alert, Keyboard, RefreshControl, TextInput, View } from "react-native";
 
 import { Action, Card, Content, Copy, Feedback, MoneyRow, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { TransactionFields } from "@/components/transaction-fields";
@@ -18,6 +18,9 @@ export const signed = (row: RecordItem) => row.type === "Expense" ? formatMoney(
 const largeAmounts = [
   { title: "Long classification name for a substantial recorded expense", subtitle: "Detailed subcategory / An extended merchant name", amount: "−US$999,999,999,999.99", icon: "expense" },
   { title: "Long classification name for a substantial recorded income", subtitle: "Detailed subcategory / An extended source name", amount: "+US$999,999,999,999.99", icon: "income" },
+  { title: "Ordinary expense", amount: formatMoney("-42.50", "USD", "en-US"), icon: "expense" },
+  { title: "Canadian French currency format", amount: formatMoney("-999999999999.99", "USD", "fr-CA"), icon: "expense" },
+  { title: "Arabic currency format", amount: formatMoney("999999999999.99", "EGP", "ar-EG"), icon: "income" },
 ] as const;
 
 export function Transactions() {
@@ -75,7 +78,8 @@ export function Transactions() {
     </Card>
     <ScreenState />
     {scene === "Long amounts" && <Card title="Fictional amount layout">
-      {largeAmounts.map((row) => <MoneyRow key={row.title} {...row} tone={row.icon === "expense" ? "destructive" : "success"} />)}
+      {largeAmounts.map((row) => <MoneyRow key={row.title} {...row} tone={row.icon === "expense" ? "destructive" : "success"}
+        onPress={() => Alert.alert("Fictional row selected", row.title)} />)}
     </Card>}
     {month !== currentMonth && hasPreviewData(scene) && scene !== "Empty" && <Feedback text="Historical drill-down uses sample rows. Complete transaction records are unavailable for this reference month." />}
     {notice && <Copy variant="small" accessibilityLiveRegion="polite">{notice}</Copy>}

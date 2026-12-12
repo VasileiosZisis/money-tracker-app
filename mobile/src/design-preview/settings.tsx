@@ -149,7 +149,9 @@ export function ImportDetail({ active }: { active: boolean }) {
         onPress={() => setSimulateInterruption(!simulateInterruption)} />}
     </Card>}
     {step === 4 && <Card title="Fictional import complete">
-      <MoneyRow title="Imported" amount={String(ready.length)} /><MoneyRow title="Skipped invalid" amount={String(rows.length - ready.length)} /><MoneyRow title="New classifications" amount="0" />
+      <MoneyRow title="Imported" amount={String(ready.length)} monetary={false} />
+      <MoneyRow title="Skipped invalid" amount={String(rows.length - ready.length)} monetary={false} />
+      <MoneyRow title="New classifications" amount="0" monetary={false} />
       {ready.length > 0 && <Action label="View transactions" onPress={() => goHistory(ready[0].date.slice(0, 7))} />}
     </Card>}
     {picker.sheet}
