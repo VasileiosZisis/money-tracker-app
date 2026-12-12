@@ -1,12 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { AccountApiError, type AccountApi, type AccountPreferences, type ExpenseInput, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
+import { AccountApiError, type AccountApi, type AccountPreferences, type ExpenseInput, type FinanceMutation, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
 import type { requestGoogleIdToken } from "./google-sign-in";
-import type { PendingExpense, StoredExpenseSession } from "./session-storage";
+import type { PendingExpense, PendingMutation, StoredExpenseSession, StoredMutationSession } from "./session-storage";
 
 type Store = {
-  read(): Promise<string | StoredExpenseSession | null>;
-  write(refreshToken: string, pendingExpense?: PendingExpense | null): Promise<void>;
+  read(): Promise<string | StoredExpenseSession | StoredMutationSession | null>;
+  write(refreshToken: string, pendingExpense?: PendingExpense | null, pendingMutation?: PendingMutation | null): Promise<void>;
   clear(): Promise<void>;
 };
 
@@ -33,12 +33,14 @@ type Lifecycle = {
   lastComplete: AccountPreferences | null;
   retryAt: number;
   uncertain: boolean;
-  pendingExpense: PendingExpense | null;
-  expenseAttempt: { payload: ExpenseInput; serialized: string } | null;
-  savingExpense: boolean;
+  pendingWrite: PendingWrite | null;
+  writeAttempt: { serialized: string; dispatch: DispatchWrite } | null;
+  savingWrite: boolean;
 };
 
-type ExpenseResult =
+type PendingWrite = PendingExpense | PendingMutation;
+type DispatchWrite = (key: string, token: string, signal: AbortSignal) => Promise<{ id: string }>;
+type WriteResult =
   | { status: "saved"; id: string }
   | { status: "rejected"; error: AccountApiError }
   | { status: "busy" | "uncertain" | "reconcile" | "storage" | "unavailable" };
@@ -46,6 +48,10 @@ type ExpenseResult =
 const profileKey = ["me"] as const;
 const initial: Snapshot = { phase: "starting", account: null, accessExpiresAt: null, busy: true, notice: null };
 const gone = new Error("Session ended");
+
+function mutationMarker(value: PendingWrite | null): value is PendingMutation {
+  return value !== null && "operation" in value;
+}
 
 export function createAccountSession(
   api: AccountApi,
@@ -66,13 +72,13 @@ export function createAccountSession(
     for (const listener of listeners) listener();
   }
 
-  function startLifecycle(refreshToken: string | null, pendingExpense: PendingExpense | null = null) {
+  function startLifecycle(refreshToken: string | null, pendingWrite: PendingWrite | null = null) {
     const lifecycle: Lifecycle = {
       abort: new AbortController(),
       cache: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
       refreshToken, tokens: null, renewing: null, reading: null, recovering: null,
       privacyRevision: 0, lastComplete: null, retryAt: 0, uncertain: false,
-      pendingExpense, expenseAttempt: null, savingExpense: false,
+      pendingWrite, writeAttempt: null, savingWrite: false,
     };
     current = lifecycle;
     return lifecycle;
@@ -87,6 +93,10 @@ export function createAccountSession(
     const result = storage.then(work);
     storage = result.then(() => {}, () => {});
     return result;
+  }
+
+  function storeCredential(refreshToken: string, pending: PendingWrite | null) {
+    return mutationMarker(pending) ? store.write(refreshToken, null, pending) : store.write(refreshToken, pending);
   }
 
   async function end(notice: Notice | null, revoke: boolean) {
@@ -115,7 +125,7 @@ export function createAccountSession(
     try {
       await queueStorage(async () => {
         assertCurrent(lifecycle);
-        await store.write(tokens.refreshToken, lifecycle.pendingExpense);
+        await storeCredential(tokens.refreshToken, lifecycle.pendingWrite);
       });
     } catch (error) {
       if (current === lifecycle) await end("storage-unavailable", true);
@@ -219,6 +229,7 @@ export function createAccountSession(
           } else if (lifecycle.lastComplete) {
             lifecycle.privacyRevision++;
             lifecycle.lastComplete = null;
+            lifecycle.writeAttempt = null;
             lifecycle.cache.removeQueries({ queryKey: ["finance"] });
           }
           publish({ account, accessExpiresAt, busy: false });
@@ -246,7 +257,8 @@ export function createAccountSession(
       return lifecycle.reading ?? Promise.resolve();
     }
     const pending = lifecycle.reading;
-    if (!needsSetup) lifecycle.tokens = null;
+    if (needsSetup) lifecycle.writeAttempt = null;
+    else lifecycle.tokens = null;
     hideAccount(lifecycle);
     lifecycle.recovering = (async () => {
       try {
@@ -308,90 +320,108 @@ export function createAccountSession(
     }
   }
 
-  function persistPendingExpense(lifecycle: Lifecycle, marker: PendingExpense | null) {
+  function persistPendingWrite(lifecycle: Lifecycle, marker: PendingWrite | null) {
     return queueStorage(async () => {
       assertCurrent(lifecycle);
       if (!lifecycle.refreshToken) throw gone;
-      await store.write(lifecycle.refreshToken, marker);
+      await storeCredential(lifecycle.refreshToken, marker);
       assertCurrent(lifecycle);
-      lifecycle.pendingExpense = marker;
+      lifecycle.pendingWrite = marker;
     });
   }
 
-  async function saveExpense(lifecycle: Lifecycle, input: ExpenseInput, newKey: () => string): Promise<ExpenseResult> {
+  async function saveWrite(
+    lifecycle: Lifecycle, serialized: string, newMarker: () => PendingWrite, dispatch: DispatchWrite,
+  ): Promise<WriteResult> {
     assertCurrent(lifecycle);
-    if (lifecycle.savingExpense) return { status: "busy" };
-    const serialized = JSON.stringify(input);
-    const previous = lifecycle.pendingExpense;
-    if (previous && lifecycle.expenseAttempt?.serialized !== serialized) return { status: "reconcile" };
+    if (lifecycle.savingWrite) return { status: "busy" };
+    const previous = lifecycle.pendingWrite;
+    if (previous && lifecycle.writeAttempt?.serialized !== serialized) return { status: "reconcile" };
     if (snapshot.account?.setupStatus !== "COMPLETE") return { status: "unavailable" };
 
-    lifecycle.savingExpense = true;
+    lifecycle.savingWrite = true;
     publish({});
     try {
-      let marker: PendingExpense;
+      let marker: PendingWrite;
       try {
-        marker = previous ?? { key: newKey(), month: input.localDate.slice(0, 7) };
-        if (!previous) await persistPendingExpense(lifecycle, marker);
+        marker = previous ?? newMarker();
+        if (!previous) await persistPendingWrite(lifecycle, marker);
       } catch {
         return { status: "storage" };
       }
       assertCurrent(lifecycle);
-      const { payload } = lifecycle.expenseAttempt ?? { payload: { ...input } };
-      lifecycle.expenseAttempt = { serialized, payload };
+      const attempt = lifecycle.writeAttempt ?? { serialized, dispatch };
+      lifecycle.writeAttempt = attempt;
       let dispatched = false;
       try {
         const result = await financialRequest(lifecycle, (token) => {
           dispatched = true;
-          return api.createExpense(payload, marker.key, token, lifecycle.abort.signal);
+          return attempt.dispatch(marker.key, token, lifecycle.abort.signal);
         }, undefined, true);
         assertCurrent(lifecycle);
-        lifecycle.expenseAttempt = null;
+        lifecycle.writeAttempt = null;
         // A failed marker clear on a confirmed save requires reconciliation on restart, never another write.
-        await persistPendingExpense(lifecycle, null).catch(() => {});
+        await persistPendingWrite(lifecycle, null).catch(() => {});
         assertCurrent(lifecycle);
         void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
         return { status: "saved", id: result.id };
       } catch (error) {
         assertCurrent(lifecycle);
-        const definitive = error instanceof AccountApiError && [400, 401, 403, 413, 415, 422, 429].includes(error.status ?? 0);
+        const definitive = error instanceof AccountApiError &&
+          ([400, 401, 403, 404, 413, 415, 422, 429].includes(error.status ?? 0) || error.code === "STALE_RECORD");
         if (!previous && (!dispatched || definitive)) {
-          lifecycle.expenseAttempt = null;
-          await persistPendingExpense(lifecycle, null).catch(() => {});
+          lifecycle.writeAttempt = null;
+          await persistPendingWrite(lifecycle, null).catch(() => {});
           return definitive ? { status: "rejected", error } : { status: "unavailable" };
         }
         if (error instanceof AccountApiError && error.code === "IDEMPOTENCY_CONFLICT") {
-          lifecycle.expenseAttempt = null;
+          lifecycle.writeAttempt = null;
           return { status: "reconcile" };
         }
         return { status: "uncertain" };
       }
     } finally {
       if (current === lifecycle) {
-        lifecycle.savingExpense = false;
+        lifecycle.savingWrite = false;
         publish({});
       }
     }
   }
 
-  async function reconcileExpense(lifecycle: Lifecycle, marker: PendingExpense) {
+  function saveExpense(lifecycle: Lifecycle, input: ExpenseInput, newKey: () => string) {
+    const payload = { ...input };
+    return saveWrite(lifecycle, JSON.stringify(payload), () => ({ key: newKey(), month: payload.localDate.slice(0, 7) }),
+      (key, token, signal) => api.createExpense(payload, key, token, signal));
+  }
+
+  function saveMutation(lifecycle: Lifecycle, input: FinanceMutation, newKey: () => string) {
+    const serialized = JSON.stringify(input);
+    const payload: FinanceMutation = JSON.parse(serialized);
+    return saveWrite(lifecycle, serialized, () => ({ key: newKey(), operation: payload.operation }),
+      (key, token, signal) => api.mutation(payload, key, token, signal));
+  }
+
+  async function reconcileWrite(lifecycle: Lifecycle, requested: PendingWrite) {
     assertCurrent(lifecycle);
-    if (snapshot.account?.setupStatus !== "COMPLETE" || lifecycle.savingExpense ||
-        lifecycle.pendingExpense?.key !== marker.key) return false;
-    lifecycle.savingExpense = true;
+    const marker = lifecycle.pendingWrite;
+    if (snapshot.account?.setupStatus !== "COMPLETE" || lifecycle.savingWrite || marker?.key !== requested.key ||
+      mutationMarker(marker) !== mutationMarker(requested) ||
+      (mutationMarker(marker) && mutationMarker(requested) && marker.operation !== requested.operation)) return false;
+    lifecycle.savingWrite = true;
     publish({});
     try {
-      const result = await financialRequest(lifecycle, (token) =>
-        api.reconcileExpense(marker.key, token, lifecycle.abort.signal), undefined, true);
-      await persistPendingExpense(lifecycle, null);
-      lifecycle.expenseAttempt = null;
+      const result = await financialRequest(lifecycle, (token) => mutationMarker(marker)
+        ? api.reconcileMutation(marker.operation, marker.key, token, lifecycle.abort.signal)
+        : api.reconcileExpense(marker.key, token, lifecycle.abort.signal), undefined, true);
+      await persistPendingWrite(lifecycle, null);
+      lifecycle.writeAttempt = null;
       void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
       return result;
     } catch {
       return false;
     } finally {
       if (current === lifecycle) {
-        lifecycle.savingExpense = false;
+        lifecycle.savingWrite = false;
         publish({});
       }
     }
@@ -404,17 +434,26 @@ export function createAccountSession(
       cache: lifecycle.cache,
       account: lifecycle.lastComplete,
       ready: snapshot.account?.setupStatus === "COMPLETE",
-      pendingExpense: lifecycle.pendingExpense,
-      savingExpense: lifecycle.savingExpense,
-      canRetryExpense: (input: ExpenseInput) => lifecycle.expenseAttempt?.serialized === JSON.stringify(input),
+      pendingExpense: mutationMarker(lifecycle.pendingWrite) ? null : lifecycle.pendingWrite,
+      pendingMutation: mutationMarker(lifecycle.pendingWrite) ? lifecycle.pendingWrite : null,
+      savingExpense: lifecycle.savingWrite,
+      savingWrite: lifecycle.savingWrite,
+      canRetryExpense: (input: ExpenseInput) => lifecycle.writeAttempt?.serialized === JSON.stringify(input),
       saveExpense: (input: ExpenseInput, newKey: () => string) => saveExpense(lifecycle, input, newKey),
-      reconcileExpense: (marker: PendingExpense) => reconcileExpense(lifecycle, marker),
+      reconcileExpense: (marker: PendingExpense) => reconcileWrite(lifecycle, marker),
+      canRetryMutation: (input: FinanceMutation) => lifecycle.writeAttempt?.serialized === JSON.stringify(input),
+      saveMutation: (input: FinanceMutation, newKey: () => string) => saveMutation(lifecycle, input, newKey),
+      reconcileMutation: (marker: PendingMutation) => reconcileWrite(lifecycle, marker),
       dashboard: (signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
       categories: (type?: TransactionType, signal?: AbortSignal, includeArchived = true) =>
         financialRequest(lifecycle, (token) => api.categories(type, token, lifecycle.abort.signal, signal, includeArchived), signal),
       transactions: (filters: TransactionFilters, signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.transactions(filters, token, lifecycle.abort.signal, signal), signal),
+      transactionDetail: (id: string, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.transactionDetail(id, token, lifecycle.abort.signal, signal), signal),
+      categoryDetail: (id: string, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.categoryDetail(id, token, lifecycle.abort.signal, signal), signal),
     };
   }
 
@@ -429,7 +468,7 @@ export function createAccountSession(
           return;
         }
         if (typeof credential === "string") startLifecycle(credential);
-        else startLifecycle(credential.refreshToken, credential.pendingExpense);
+        else startLifecycle(credential.refreshToken, "pendingExpense" in credential ? credential.pendingExpense : credential.pendingMutation);
         publish({ phase: "session" });
         await revalidate();
       } catch {

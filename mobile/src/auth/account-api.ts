@@ -10,7 +10,7 @@ export type AccountPreferences = {
 };
 
 export type TransactionType = "INCOME" | "EXPENSE";
-type Subcategory = { id: string; name: string };
+export type Subcategory = { id: string; name: string };
 type CategoryRef = Subcategory & { type: TransactionType; isArchived: boolean };
 export type Category = CategoryRef & { subcategories: Subcategory[] };
 export type Dashboard = { month: string; localDate: string; currency: string; actualIncome: string; actualExpense: string; netLeft: string };
@@ -18,12 +18,26 @@ export type Transaction = {
   id: string; type: TransactionType; amount: string; localDate: string; category: CategoryRef;
   subcategory: Subcategory | null; source: string | null; note: string | null;
 };
+export type TransactionDetail = Transaction & {
+  revision: string; deletionRevision: string;
+  planned: {
+    type: "BILL" | "INCOME"; id: string; name: string; month: string; paymentSource: "GENERATED" | "LINKED" | null;
+  }[];
+};
+export type CategoryDetail = Category & { revision: string };
 export type TransactionPage = { month: string; currency: string; items: Transaction[]; nextCursor: string | null };
 export type TransactionFilters = { month?: string; type?: TransactionType; categoryId?: string; subcategoryId?: string; cursor?: string };
 export type ExpenseInput = {
-  type: "EXPENSE"; amount: string; localDate: string; categoryId: string;
+  type: TransactionType; amount: string; localDate: string; categoryId: string;
   subcategoryId: string | null; source: string | null; note: string | null;
 };
+export type FinanceMutation =
+  | { operation: "transaction.update"; id: string; revision: string; input: ExpenseInput }
+  | { operation: "transaction.delete"; id: string; revision: string }
+  | { operation: "category.create"; input: { name: string; type: TransactionType; subcategoryNames: string[] } }
+  | { operation: "category.update"; id: string; revision: string; name?: string; renamed: Subcategory[]; added: string[]; removed: string[] }
+  | { operation: "category.lifecycle"; id: string; revision: string; archived: boolean };
+export type FinanceMutationOperation = FinanceMutation["operation"];
 
 type Challenge = { challengeId: string; nonce: string; expiresAt: string };
 export type Tokens = {
@@ -36,23 +50,25 @@ export type Tokens = {
 const errorCodes = [
   "GOOGLE_AUTH_FAILED", "WEB_ACCOUNT_REQUIRED", "UNAUTHENTICATED", "RATE_LIMITED", "TEMPORARILY_UNAVAILABLE",
   "SETUP_REQUIRED", "INVALID_CURSOR", "VALIDATION_FAILED", "IDEMPOTENCY_CONFLICT",
+  "STALE_RECORD", "RECORD_NOT_FOUND",
 ] as const;
 type ErrorCode = typeof errorCodes[number] | "NETWORK" | "INVALID_RESPONSE";
 
 export class AccountApiError extends Error {
   constructor(
     readonly code: ErrorCode, readonly status?: number, readonly retryAfterSeconds?: number,
-    readonly fieldErrors?: Partial<Record<keyof ExpenseInput, string>>,
+    readonly fieldErrors?: Partial<Record<keyof ExpenseInput | "name" | "transaction" | "renamed" | "added" | "removed" | "subcategoryNames", string>>,
   ) {
     super(code);
   }
 }
 
 function expenseFields(value: unknown) {
-  const messages: Partial<Record<keyof ExpenseInput, string>> = {};
+  const messages: NonNullable<AccountApiError["fieldErrors"]> = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return messages;
   const fields = value as Record<string, unknown>;
-  for (const field of ["amount", "localDate", "categoryId", "subcategoryId", "source", "note"] as const) {
+  for (const field of ["type", "amount", "localDate", "categoryId", "subcategoryId", "source", "note",
+    "name", "transaction", "renamed", "added", "removed", "subcategoryNames"] as const) {
     const list = fields[field];
     if (Array.isArray(list) && typeof list[0] === "string" && list[0].length <= 180) messages[field] = list[0];
   }
@@ -113,6 +129,8 @@ const monthFormat = /^\d{4}-(0[1-9]|1[0-2])$/;
 const dateFormat = /^\d{4}-\d{2}-\d{2}$/;
 const currencyFormat = /^[A-Z]{3}$/;
 const positiveMoneyFormat = /^\d+\.\d{2}$/;
+const revisionFormat = /^[a-f0-9]{64}$/;
+const recordIdFormat = /^[A-Za-z0-9_-]{1,256}$/;
 
 function string(value: unknown, pattern?: RegExp): string {
   if (typeof value !== "string" || (pattern && !pattern.test(value))) throw new AccountApiError("INVALID_RESPONSE");
@@ -140,6 +158,35 @@ function categoryRef(value: unknown): CategoryRef {
   return { ...subcategory(value), type: transactionType(type), isArchived };
 }
 
+function category(value: unknown): Category {
+  return { ...categoryRef(value), subcategories: array(object(value).subcategories).map(subcategory) };
+}
+
+function transaction(value: unknown): Transaction {
+  const row = object(value);
+  return {
+    id: string(row.id), type: transactionType(row.type),
+    amount: string(row.amount, positiveMoneyFormat), localDate: string(row.localDate, dateFormat),
+    category: categoryRef(row.category), subcategory: row.subcategory === null ? null : subcategory(row.subcategory),
+    source: row.source === null ? null : string(row.source), note: row.note === null ? null : string(row.note),
+  };
+}
+
+function transactionDetail(value: unknown): TransactionDetail {
+  const row = object(value);
+  return {
+    ...transaction(row), revision: string(row.revision, revisionFormat), deletionRevision: string(row.deletionRevision, revisionFormat),
+    planned: array(row.planned).map((value) => {
+      const { type, id, name, month, paymentSource } = object(value);
+      if (type !== "BILL" && type !== "INCOME") throw new AccountApiError("INVALID_RESPONSE");
+      if (paymentSource !== null && paymentSource !== "GENERATED" && paymentSource !== "LINKED") {
+        throw new AccountApiError("INVALID_RESPONSE");
+      }
+      return { type, id: string(id, recordIdFormat), name: string(name), month: string(month, monthFormat), paymentSource };
+    }),
+  };
+}
+
 function dashboard(value: unknown): Dashboard {
   const data = object(value);
   return {
@@ -158,15 +205,7 @@ function transactionPage(value: unknown): TransactionPage {
     month: string(data.month, monthFormat),
     currency: string(data.currency, currencyFormat),
     nextCursor: data.nextCursor === null ? null : string(data.nextCursor),
-    items: array(data.items).map((value) => {
-      const row = object(value);
-      return {
-        id: string(row.id), type: transactionType(row.type),
-        amount: string(row.amount, positiveMoneyFormat), localDate: string(row.localDate, dateFormat),
-        category: categoryRef(row.category), subcategory: row.subcategory === null ? null : subcategory(row.subcategory),
-        source: row.source === null ? null : string(row.source), note: row.note === null ? null : string(row.note),
-      };
-    }),
+    items: array(data.items).map(transaction),
   };
 }
 
@@ -178,8 +217,8 @@ function withQuery(path: string, values: TransactionFilters | { type?: Transacti
 }
 
 export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
-  async function request(path: string, signal?: AbortSignal, body?: Record<string, string | null>,
-    accessToken?: string, sessionSignal?: AbortSignal, idempotencyKey?: string, successStatus = 200) {
+  async function request(path: string, signal?: AbortSignal, body?: Record<string, unknown>,
+    accessToken?: string, sessionSignal?: AbortSignal, idempotencyKey?: string, successStatus = 200, method = body ? "POST" : "GET") {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted || sessionSignal?.aborted) abort();
@@ -188,7 +227,7 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     const timeout = setTimeout(abort, 30_000);
     try {
       const response = await fetchRequest(origin + "/api/v1/" + path, {
-        method: body ? "POST" : "GET",
+        method,
         headers: {
           Accept: "application/json",
           ...(body && { "Content-Type": "application/json" }),
@@ -225,6 +264,51 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     }
   }
 
+  function recordPath(path: string, id: string) {
+    return path + "/" + string(id, recordIdFormat);
+  }
+
+  async function mutation(input: FinanceMutation, key: string, token: string, sessionSignal: AbortSignal) {
+    let path: string;
+    let body: Record<string, unknown>;
+    let method = "POST";
+    let status = 200;
+    switch (input.operation) {
+      case "transaction.update":
+        path = recordPath("transactions", input.id);
+        method = "PATCH";
+        body = { revision: input.revision, transaction: input.input };
+        break;
+      case "transaction.delete":
+        path = recordPath("transactions", input.id);
+        method = "DELETE";
+        body = { revision: input.revision };
+        break;
+      case "category.create":
+        path = "categories";
+        status = 201;
+        body = input.input;
+        break;
+      case "category.update":
+        path = recordPath("categories", input.id);
+        method = "PATCH";
+        body = { revision: input.revision, name: input.name, renamed: input.renamed, added: input.added, removed: input.removed };
+        break;
+      case "category.lifecycle":
+        path = recordPath("categories", input.id) + "/lifecycle";
+        body = { revision: input.revision, archived: input.archived };
+        break;
+    }
+    return { id: string(object(await request(path, undefined, body, token, sessionSignal, key, status, method)).id, recordIdFormat) };
+  }
+
+  async function reconcile(path: string, body: Record<string, unknown>, key: string, accessToken: string, sessionSignal: AbortSignal) {
+    const value = object(await request(path, undefined, body, accessToken, sessionSignal, key));
+    if (value.status === "closed") return { status: "closed" } as const;
+    if (value.status === "recorded") return { status: "recorded", id: string(value.id, recordIdFormat) } as const;
+    throw new AccountApiError("INVALID_RESPONSE");
+  }
+
   return {
     async challenge(signal: AbortSignal) {
       return challenge(await request("auth/google/challenge", signal, {}));
@@ -243,25 +327,28 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     },
     async categories(type: TransactionType | undefined, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal, includeArchived = true): Promise<Category[]> {
       const path = withQuery("categories", { type, includeArchived: includeArchived ? "true" : undefined });
-      return array(object(await request(path, signal, undefined, accessToken, sessionSignal)).items).map((value) =>
-        ({ ...categoryRef(value), subcategories: array(object(value).subcategories).map(subcategory) }));
+      return array(object(await request(path, signal, undefined, accessToken, sessionSignal)).items).map(category);
     },
     async transactions(filters: TransactionFilters, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return transactionPage(await request(withQuery("transactions", filters), signal, undefined, accessToken, sessionSignal));
     },
+    async transactionDetail(id: string, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      return transactionDetail(await request(recordPath("transactions", id), signal, undefined, accessToken, sessionSignal));
+    },
+    async categoryDetail(id: string, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal): Promise<CategoryDetail> {
+      const value = object(await request(recordPath("categories", id), signal, undefined, accessToken, sessionSignal));
+      return { ...category(value), revision: string(value.revision, revisionFormat) };
+    },
+    mutation,
     async createExpense(input: ExpenseInput, key: string, accessToken: string, sessionSignal: AbortSignal) {
       const value = object(await request("transactions", undefined, input, accessToken, sessionSignal, key, 201));
       if (!isStringMatching(value.id, /^[A-Za-z0-9_-]{1,256}$/)) throw new AccountApiError("INVALID_RESPONSE");
       return { id: value.id };
     },
-    async reconcileExpense(key: string, accessToken: string, sessionSignal: AbortSignal) {
-      const value = object(await request("transactions/reconcile", undefined, {}, accessToken, sessionSignal, key));
-      if (value.status === "closed") return { status: "closed" } as const;
-      if (value.status === "recorded" && isStringMatching(value.id, /^[A-Za-z0-9_-]{1,256}$/)) {
-        return { status: "recorded", id: value.id } as const;
-      }
-      throw new AccountApiError("INVALID_RESPONSE");
-    },
+    reconcileExpense: (key: string, accessToken: string, sessionSignal: AbortSignal) =>
+      reconcile("transactions/reconcile", {}, key, accessToken, sessionSignal),
+    reconcileMutation: (operation: FinanceMutationOperation, key: string, accessToken: string, sessionSignal: AbortSignal) =>
+      reconcile("finance/reconcile", { operation }, key, accessToken, sessionSignal),
     async logout(refreshToken: string) {
       if (await request("auth/logout", undefined, { refreshToken }) !== null) {
         throw new AccountApiError("INVALID_RESPONSE");

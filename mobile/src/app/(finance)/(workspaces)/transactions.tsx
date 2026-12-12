@@ -1,11 +1,13 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 import { Action, Copy, MoneyRow, MonthStepper, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 
 import { AccountApiError, type Transaction, type TransactionType } from "@/auth/account-api";
 import { useFinance } from "@/finance/finance-context";
+import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { adjacentMonth, formatLocalDate, formatMoney, formatPeriod } from "@/finance/format";
 import { FinancialSessionMessage, FinanceButton, ReadMessage } from "@/finance/read-states";
 
@@ -21,19 +23,19 @@ function TransactionRow({ transaction, currency, first, last }: { transaction: T
   const { palette } = useFinance();
   const { amount, type, category, subcategory, source, note } = transaction;
   const income = type === "INCOME";
-  const secondary = [subcategory?.name, source, category.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
+  const secondary = [subcategory?.name, source, note ? "Has note" : null, category.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
   const signedAmount = income ? "+" + formatMoney(amount, currency) : formatMoney("-" + amount, currency);
   return <View style={[styles.row, { backgroundColor: palette.card },
     first && { borderTopLeftRadius: 12, borderTopRightRadius: 12 },
     last && { borderBottomLeftRadius: 12, borderBottomRightRadius: 12, marginBottom: 8 }]}>
     <MoneyRow title={category.name} subtitle={secondary} amount={signedAmount}
-      icon={income ? "income" : "expense"} tone={income ? "success" : "destructive"} />
-    {note && <Copy variant="small" tone="mutedForeground" style={{ marginStart: 25, paddingBottom: 8 }}>{note}</Copy>}
+      icon={income ? "income" : "expense"} tone={income ? "success" : "destructive"}
+      onPress={() => router.push({ pathname: "/transaction-detail", params: { id: transaction.id } })} />
   </View>;
 }
 
 export default function TransactionsScreen() {
-  const { scope, account, palette, entryRecovery } = useFinance();
+  const { scope, account, palette, entryRecovery, historyViewRef } = useFinance();
   const { nativeHeaderInset, ...scroll } = useWorkspaceScroll("Transactions");
   const picker = usePicker();
   const [selectedMonth, setSelectedMonth] = useState<string>();
@@ -42,6 +44,9 @@ export default function TransactionsScreen() {
   const [reviewError, setReviewError] = useState("");
   const [reviewResult, setReviewResult] = useState("");
   const month = selectedMonth ?? account.currentMonth;
+  useEffect(() => {
+    if (scope.ready) historyViewRef.current = { ...filters, month };
+  }, [scope.ready, historyViewRef, filters, month]);
   const pendingExpense = scope.pendingExpense;
   const reviewingMonth = pendingExpense?.month === month && !filters.type && !filters.categoryId && !filters.subcategoryId;
   const categories = useQuery({
@@ -120,8 +125,8 @@ export default function TransactionsScreen() {
         entryRecovery.write();
         setCheckedExpense(undefined);
         setReviewError("");
-        setReviewResult(result.status === "recorded" ? "The previous expense was recorded. No replacement was sent."
-          : "The previous expense wasn’t recorded. You can now submit a new expense.");
+        setReviewResult(result.status === "recorded" ? "The previous transaction was recorded. No replacement was sent."
+          : "The previous transaction wasn’t recorded. You can now submit a new transaction.");
       } else {
         setReviewError("Couldn’t clear the interrupted save. Try again.");
       }
@@ -163,9 +168,10 @@ export default function TransactionsScreen() {
         refreshControl={<RefreshControl refreshing={history.isRefetching} onRefresh={refresh} tintColor={palette.primary} colors={[palette.primary]} />}
         ListHeaderComponent={(
           <View style={styles.controls}>
+            <PendingMutationNotice />
             {!!reviewResult && <Text accessibilityLiveRegion="polite" style={{ color: palette.foreground }}>{reviewResult}</Text>}
             {pendingExpense && <View style={[styles.review, { backgroundColor: palette.card, borderColor: palette.border }]}>
-              <Text style={{ color: palette.foreground }}>Check whether the interrupted expense saved in {formatPeriod(pendingExpense.month)}.</Text>
+              <Text style={{ color: palette.foreground }}>Check whether the interrupted transaction saved in {formatPeriod(pendingExpense.month)}.</Text>
               <FinanceButton label={reviewingMonth ? "Refresh month for review" : "Open month for review"}
                 onPress={() => void reviewPending()} disabled={scope.savingExpense || history.isFetching} />
               {reviewingMonth && checkedExpense === pendingExpense.key && <FinanceButton label="Confirm previous save"
@@ -193,7 +199,8 @@ export default function TransactionsScreen() {
         ListEmptyComponent={
           history.isPending ? <ReadMessage message="Loading transactions…" busy />
             : history.isError && !hasData && !filterRejected ? <ReadMessage message="Couldn’t load transactions." onRetry={refresh} />
-              : history.isSuccess ? <ReadMessage message="No transactions match these filters." /> : undefined
+              : history.isSuccess ? <ReadMessage message={filters.type || filters.categoryId || filters.subcategoryId
+                ? "No transactions match these filters." : "No transactions in this month."} /> : undefined
         }
         ListFooterComponent={history.hasNextPage ? (
           <View style={styles.footer}>

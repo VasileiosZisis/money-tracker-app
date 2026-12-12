@@ -4,6 +4,7 @@ import { RefreshControl, View } from "react-native";
 import { Card, Content, Copy, Metric } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { useFinance } from "@/finance/finance-context";
+import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { formatMoney, formatPeriod } from "@/finance/format";
 import { FinancialSessionMessage, ReadMessage } from "@/finance/read-states";
 
@@ -21,6 +22,7 @@ export default function DashboardScreen() {
 
   return <Content {...scroll}
     refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={palette.primary} colors={[palette.primary]} />}>
+    <PendingMutationNotice />
     <Card title="Monthly Snapshot">
       {scope.ready && <Copy variant="small" tone="mutedForeground">{formatPeriod(summary?.month ?? account.currentMonth)}</Copy>}
       {!scope.ready && <FinancialSessionMessage />}

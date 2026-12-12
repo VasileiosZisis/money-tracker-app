@@ -1,14 +1,25 @@
-import { isRefreshToken } from "./account-api";
+import { isRefreshToken, type FinanceMutationOperation } from "./account-api";
 
 export type PendingExpense = { key: string; month: string };
+export type PendingMutation = { key: string; operation: FinanceMutationOperation };
 export type StoredExpenseSession = { refreshToken: string; pendingExpense: PendingExpense };
+export type StoredMutationSession = { refreshToken: string; pendingMutation: PendingMutation };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const mutationOperations: readonly FinanceMutationOperation[] = [
+  "transaction.update", "transaction.delete", "category.create", "category.update", "category.lifecycle",
+];
 
-function readExpenseSession(value: string | null): StoredExpenseSession | null {
+function readWriteSession(value: string | null): StoredExpenseSession | StoredMutationSession | null {
   if (!value?.startsWith("{")) return null;
   try {
-    const { refreshToken, pendingExpense } = JSON.parse(value);
-    if (!isRefreshToken(refreshToken) || !pendingExpense || typeof pendingExpense.key !== "string" ||
+    const { refreshToken, pendingExpense, pendingMutation } = JSON.parse(value);
+    if (!isRefreshToken(refreshToken) || !!pendingExpense === !!pendingMutation) return null;
+    if (pendingMutation) {
+      if (typeof pendingMutation.key !== "string" || !uuid.test(pendingMutation.key) ||
+        !mutationOperations.includes(pendingMutation.operation)) return null;
+      return { refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation } };
+    }
+    if (!pendingExpense || typeof pendingExpense.key !== "string" ||
         !uuid.test(pendingExpense.key) || typeof pendingExpense.month !== "string" ||
         !/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(pendingExpense.month)) return null;
     return { refreshToken, pendingExpense: { key: pendingExpense.key, month: pendingExpense.month } };
@@ -46,15 +57,19 @@ export function createSessionStorage(options: SessionStorageOptions) {
       if (await options.readSessionMarker() !== "signed-in") return null;
       const credential = await options.readCredential();
       if (isRefreshToken(credential)) return credential;
-      const session = readExpenseSession(credential);
+      const session = readWriteSession(credential);
       if (session) return session;
       await clear();
       return null;
     },
-    async write(refreshToken: string, pendingExpense: PendingExpense | null = null) {
-      await options.writeCredential(pendingExpense ? JSON.stringify({
+    async write(refreshToken: string, pendingExpense: PendingExpense | null = null, pendingMutation: PendingMutation | null = null) {
+      if (pendingExpense && pendingMutation) throw new Error("More than one unresolved write");
+      const credential = pendingExpense ? JSON.stringify({
         refreshToken, pendingExpense: { key: pendingExpense.key, month: pendingExpense.month },
-      }) : refreshToken);
+      }) : pendingMutation ? JSON.stringify({
+        refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation },
+      }) : refreshToken;
+      await options.writeCredential(credential);
       await options.writeSessionMarker(true);
     },
     clear,

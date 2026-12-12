@@ -784,6 +784,16 @@ distribution gates remain future work.
 [Completed MVP reference](MOBILE_IMPLEMENTATION_PLAN.md) ·
 [Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance)
 
+### Native Phase B development milestone
+
+The Phase B checkout adds authenticated expense and income entry, transaction
+detail, editing and deletion, and category and subcategory management. History
+keeps archived assignments and independent classification filtering. A
+transaction draft can open category management and return with the draft
+preserved. Category edits apply staged subcategory changes together.
+Interrupted writes can be verified before sending any replacement. Phase B is
+at the owner-review gate on the development branch. [Active native plan](MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
+
 ## Open Roadmap
 
 The [roadmap](ROADMAP.md) tracks open product ideas. The

@@ -50,7 +50,7 @@ export function formatLocalDate(value: string, locale?: string) {
   }).format(new Date(value + "T00:00:00Z"));
 }
 
-export function adjacentMonth(value: string, direction: -1 | 1) {
+export function adjacentMonth(value: string, direction: number) {
   const [year, month] = value.split("-").map(Number);
   const ordinal = year * 12 + month - 1 + direction;
   if (ordinal < 12 || ordinal >= 120_000) return value;

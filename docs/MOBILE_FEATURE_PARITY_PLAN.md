@@ -10,8 +10,11 @@ checklist items satisfactory and approved the nine final polishing corrections.
 The final physical Android review of `b2a56f3` then recorded all eight
 checklist items as satisfactory, with no additional visual or interaction
 issues reported. The owner approved the conditional **View full amount**
-accessibility fallback. Formal Phase A implementation acceptance remains open.
-The signed physical iOS release gate remains mandatory.
+accessibility fallback. The owner formally accepted Phase A at
+`a015d644349548d662abda388a68285bff5923fb` and authorized Phase B. Phase B is
+implemented on `mobile-dev` and awaits owner acceptance. The accepted
+verification deferrals and release gates listed in
+the native design specification remain in effect.
 
 ## Objective and baseline
 
@@ -87,9 +90,21 @@ in both themes on compact and larger phones.
 
 ### B — Transactions and category management
 
-Preserve the expense and history baseline while adding income, editing,
-deletion, and category/subcategory management. Extract shared operations
-incrementally and verify the current web action behavior as each moves.
+**Status** — Implemented on `mobile-dev` and awaiting owner acceptance from the accepted Phase A
+revision `a015d644349548d662abda388a68285bff5923fb`.
+
+Authenticated Add Transaction now supports income and expense. Transactions
+includes filtered history, dedicated details, editable records and confirmed
+deletion. Categories supports creation, staged subcategory edits and explicit
+archive or restore. Category management can open from a transaction draft.
+The installed Android pilot still uses its existing API paths. [API contracts and reconciliation](MOBILE_AUTH_API.md#phase-b-transaction-and-classification-records)
+
+The disposable PostgreSQL fixture verified the native handlers and web actions
+against the same records, including exact Decimal totals, revision conflicts,
+planned occurrence deletion, archived history and committed or rolled-back
+write recovery. Android emulator evidence used the actual native screens and
+isolated bearer transport with a seeded fictional session. Physical Android
+review and the accepted platform release gates remain pending.
 
 **Accept when** same-account Android and web agree after add, edit and delete,
 history can still filter archived entries, category changes preserve existing

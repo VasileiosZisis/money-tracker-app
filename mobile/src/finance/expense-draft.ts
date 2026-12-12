@@ -1,7 +1,7 @@
-import type { ExpenseInput } from "@/auth/account-api";
+import type { ExpenseInput, TransactionType } from "@/auth/account-api";
 
 export type ExpenseDraft = {
-  amount: string; localDate?: string; categoryId: string; subcategoryId: string | null; source: string; note: string;
+  type?: TransactionType; amount: string; localDate?: string; categoryId: string; subcategoryId: string | null; source: string; note: string;
 };
 
 export const emptyExpense: ExpenseDraft = { amount: "", categoryId: "", subcategoryId: null, source: "", note: "" };
@@ -16,7 +16,7 @@ export function createExpenseRecovery(scopeCache: object | undefined) {
 }
 
 export function prepareExpense(draft: ExpenseDraft, accountDate: string): { input: ExpenseInput; errors: ExpenseErrors } {
-  const entered = draft.amount.trim().replace(",", ".");
+  const entered = normalizeAmountEntry(draft.amount);
   const localDate = (draft.localDate ?? accountDate).trim();
   const errors: ExpenseErrors = {};
   const [whole, fraction = ""] = entered.split(".");
@@ -28,11 +28,21 @@ export function prepareExpense(draft: ExpenseDraft, accountDate: string): { inpu
       date.toISOString().slice(0, 10) !== localDate) {
     errors.localDate = "Enter a valid date in YYYY-MM-DD format.";
   }
-  if (!draft.categoryId) errors.categoryId = "Choose an expense category.";
+  if (!draft.categoryId) errors.categoryId = draft.type === "INCOME" ? "Choose an income category." : "Choose an expense category.";
+  if (draft.source.trim().length > 120) errors.source = "Source must be at most 120 characters.";
+  if (draft.note.trim().length > 500) errors.note = "Note must be at most 500 characters.";
   return {
-    input: { type: "EXPENSE", amount: whole + "." + fraction.padEnd(2, "0"), localDate,
+    input: { type: draft.type ?? "EXPENSE", amount: whole + "." + fraction.padEnd(2, "0"), localDate,
       categoryId: draft.categoryId, subcategoryId: draft.subcategoryId,
       source: draft.source.trim() || null, note: draft.note.trim() || null },
     errors,
   };
+}
+
+function normalizeAmountEntry(value: string) {
+  const digits = new Intl.NumberFormat(undefined, { useGrouping: false });
+  const decimal = digits.formatToParts(1.1).find(({ type }) => type === "decimal")?.value;
+  const localDigits = new Map(Array.from({ length: 10 }, (_, digit) => [digits.format(digit), String(digit)]));
+  return [...value.trim()].map((character) =>
+    character === decimal || character === "," ? "." : localDigits.get(character) ?? character).join("");
 }

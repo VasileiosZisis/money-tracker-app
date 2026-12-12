@@ -162,8 +162,9 @@ export function Segments<T extends string>({ options, value, choose, label, icon
   </View>;
 }
 
-export function Field({ label, error, amount, currency, inputRef, style, multiline, ...input }: TextInputProps & {
+export function Field({ label, error, errorPosition = "after", amount, currency, inputRef, style, multiline, ...input }: TextInputProps & {
   label: string; error?: string; amount?: boolean; currency?: string; inputRef?: Ref<ComponentRef<typeof TextInput>>;
+  errorPosition?: "before" | "after";
 }) {
   const { palette, fontsLoaded } = useAppearance();
   const { fontScale } = useWindowDimensions();
@@ -176,13 +177,15 @@ export function Field({ label, error, amount, currency, inputRef, style, multili
       minHeight: multiline ? 74 : 48, textAlignVertical: multiline ? "top" : "center",
     }, amount && { textAlign: "center", fontSize: tokens.type.hero, borderBottomWidth: 0, paddingHorizontal: 2,
       width: intactAmountWidth(input.value || input.placeholder || "0.00", tokens.type.hero, fontScale) + 12, flexShrink: 1 }, style]} />;
+  const errorText = error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>;
   return <View style={{ gap: 6 }}>
     <Copy variant="label" style={amount && { textAlign: "center" }}>{label}</Copy>
+    {errorPosition === "before" && errorText}
     {amount ? <View style={styles.amountInput}>
       {symbol && <Copy variant="summary" accessible={false} tone="mutedForeground">{symbol}</Copy>}
       {editable}
     </View> : editable}
-    {error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>}
+    {errorPosition === "after" && errorText}
   </View>;
 }
 
@@ -366,8 +369,9 @@ export function Content({ contentContainerStyle, nativeHeaderInset = 0, ...props
     contentContainerStyle={[styles.content, nativeHeaderInset > 0 && { paddingTop: nativeHeaderInset + tokens.space.gutter }, contentContainerStyle]} />;
 }
 
-export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview }: PropsWithChildren<{
+export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview, contentRef }: PropsWithChildren<{
   title: string; close: () => void; footer?: ReactNode; closeLabel?: string; preview?: boolean;
+  contentRef?: Ref<ComponentRef<typeof ScrollView>>;
 }>) {
   const { palette } = useAppearance();
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.background }}>
@@ -377,7 +381,7 @@ export function DetailFrame({ title, close, footer, children, closeLabel = "Back
         <View style={{ flex: 1 }}><Copy variant="title" accessibilityRole="header">{title}</Copy></View>
       </View>
       {preview && <PreviewLabel />}
-      <Content keyboardDismissMode="on-drag">{children}</Content>
+      <Content ref={contentRef} keyboardDismissMode="on-drag">{children}</Content>
       {footer && <View style={[styles.detailFooter, { borderTopColor: palette.border, backgroundColor: palette.surface }]}>{footer}</View>}
     </KeyboardAvoidingView>
   </SafeAreaView>;

@@ -92,6 +92,28 @@ for the shell, fixture transitions, expense precision, appearance persistence
 and preview boundary tests. The native shell and charts use the SDK 58 versions
 of React Native SVG, Gesture Handler, Reanimated and Worklets in the mobile lockfile.
 
+## Phase B physical Android review
+
+Use the separately approved development client `com.cashcontour.dev`. Before
+opening the bundle, verify the client is pointed at the authorized private
+non-production account origin, and sign in with a fictional integration
+account created on that same web environment. Keep the Phase A fixture flag
+unset. The production CashContour app uses a different package.
+[Development client setup](#create-a-signed-android-development-build) ·
+[Private account API prerequisites](../docs/MOBILE_AUTH_API.md#task-5e-http-and-transaction-verification)
+
+From `mobile/` run `npm start -- --dev-client` and open its QR code in the
+development client. On USB, target the development device explicitly and
+forward Metro with `adb -s <device-serial> reverse tcp:8081 tcp:8081`, then use
+`npm start -- --dev-client --localhost --port 8081`. The app's private HTTPS
+account origin must still be reachable on the device. Expo Go runs the
+fictional Phase A preview. The normal authenticated client uses the
+development APK's Google sign-in integration.
+
+Check native and web history against the same fictional account. Verify a
+maximum-precision transaction, linked-plan deletion, archived filtering and
+interrupted-write recovery before owner acceptance. [Acceptance criteria](../docs/MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
+
 ## Run locally
 
 Use Node.js LTS (22.13 or newer) and npm. From the repository root:

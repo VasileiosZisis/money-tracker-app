@@ -158,7 +158,10 @@ async function fixture(t, saved = null, overrides = {}) {
   let clock = now;
   const storage = {
     read: t.mock.fn(async () => saved),
-    write: t.mock.fn(async (value, pendingExpense) => { saved = pendingExpense ? { refreshToken: value, pendingExpense } : value; }),
+    write: t.mock.fn(async (value, pendingExpense, pendingMutation) => {
+      saved = pendingExpense ? { refreshToken: value, pendingExpense }
+        : pendingMutation ? { refreshToken: value, pendingMutation } : value;
+    }),
     clear: t.mock.fn(async () => { saved = null; }),
   };
   const api = {
@@ -185,6 +188,86 @@ test("the expense form keeps exact amount strings and validates account-local ca
   });
   const invalid = prepareExpense({ ...emptyExpense, amount: "0.001", localDate: "2026-02-29" }, "2026-01-01");
   assert.deepEqual(Object.keys(invalid.errors).sort(), ["amount", "categoryId", "localDate"]);
+});
+
+test("income creation keeps the exact amount, explicit type and optional fields", async () => {
+  const { emptyExpense, prepareExpense } = await import("../src/finance/expense-draft.ts");
+  const income = prepareExpense({
+    ...emptyExpense, type: "INCOME", amount: "999999999999,99", categoryId: "income", source: " Employer ", note: " Fictional ",
+  }, "2026-03-31");
+  assert.deepEqual(income, {
+    input: { type: "INCOME", amount: "999999999999.99", categoryId: "income", subcategoryId: null,
+      localDate: "2026-03-31", source: "Employer", note: "Fictional" },
+    errors: {},
+  });
+  assert.equal(prepareExpense({ ...emptyExpense, type: "INCOME", amount: "0.001" }, "2026-03-31").errors.categoryId,
+    "Choose an income category.");
+});
+
+test("interrupted Phase B writes retain the original in-memory request and reconcile the minimal marker after restart", async (t) => {
+  const f = await fixture(t);
+  const marker = { key: expenseKey, operation: "transaction.update" };
+  const original = {
+    operation: marker.operation, id: "fixture-transaction", revision: "a".repeat(64), transaction: { ...expense },
+  };
+  f.api.mutation = t.mock.fn(async (payload, key) => {
+    assert.deepEqual(payload, original);
+    assert.equal(key, marker.key);
+    assert.deepEqual(f.saved(), { refreshToken: tokens("a").refreshToken, pendingMutation: marker });
+    throw new f.AccountApiError("NETWORK");
+  });
+  await f.session.start();
+  await f.session.signIn();
+  const scope = f.session.getFinancialScope();
+  assert.deepEqual(await scope.saveMutation(original, () => marker.key), { status: "uncertain" });
+  const edited = { ...original, transaction: { ...expense, amount: "11.11" } };
+  assert.equal(f.session.getFinancialScope().canRetryMutation(original), true);
+  assert.equal(f.session.getFinancialScope().canRetryMutation(edited), false);
+  assert.deepEqual(await scope.saveMutation(edited, () => assert.fail("Cannot reserve another write")), { status: "reconcile" });
+  assert.equal(f.api.mutation.mock.callCount(), 1);
+
+  const restarted = await fixture(t, f.saved());
+  restarted.api.reconcileMutation = t.mock.fn(async (operation, key, access) => {
+    assert.deepEqual([operation, key, access], [marker.operation, marker.key, tokens("b").accessToken]);
+    return { status: "recorded", id: original.id };
+  });
+  await restarted.session.start();
+  const afterRestart = restarted.session.getFinancialScope();
+  assert.deepEqual(afterRestart.pendingMutation, marker);
+  assert.equal(afterRestart.canRetryMutation(original), false);
+  assert.deepEqual(await afterRestart.reconcileMutation({ ...marker, operation: "category.create" }), false);
+  assert.deepEqual(await afterRestart.reconcileMutation(marker), { status: "recorded", id: original.id });
+  assert.equal(restarted.api.reconcileMutation.mock.callCount(), 1);
+  assert.equal(restarted.saved(), tokens("b").refreshToken);
+});
+
+test("losing completed setup releases the uncertain draft while retaining reconciliation identity", async (t) => {
+  const f = await fixture(t);
+  const marker = { key: expenseKey, operation: "category.create" };
+  const input = { operation: marker.operation, name: "Fictional category", type: "INCOME", subcategoryNames: [] };
+  f.api.mutation = t.mock.fn(async () => { throw new f.AccountApiError("NETWORK"); });
+  f.api.reconcileMutation = t.mock.fn(async () => ({ status: "closed" }));
+  await f.session.start();
+  await f.session.signIn();
+  const scope = f.session.getFinancialScope();
+  assert.deepEqual(await scope.saveMutation(input, () => marker.key), { status: "uncertain" });
+  assert.equal(f.session.getFinancialScope().canRetryMutation(input), true);
+
+  f.api.me.mock.mockImplementation(async () => profile("EUR", null));
+  await f.session.revalidate();
+  assert.equal(f.session.getFinancialScope(), null);
+  assert.deepEqual(f.saved(), { refreshToken: tokens("a").refreshToken, pendingMutation: marker });
+  await assert.doesNotReject(scope.saveMutation(input, () => assert.fail("Cannot reserve another write")));
+
+  f.api.me.mock.mockImplementation(async () => profile("EUR"));
+  await f.session.revalidate();
+  const restored = f.session.getFinancialScope();
+  assert.equal(restored.canRetryMutation(input), false);
+  assert.deepEqual(await restored.saveMutation(input, () => assert.fail("Cannot reserve another write")), { status: "reconcile" });
+  assert.deepEqual(await restored.reconcileMutation(marker), { status: "closed" });
+  assert.equal(f.api.mutation.mock.callCount(), 1);
+  assert.deepEqual(f.api.reconcileMutation.mock.calls[0].arguments.slice(0, 2), [marker.operation, marker.key]);
+  assert.equal(f.saved(), tokens("a").refreshToken);
 });
 
 test("a double tap sends one expense after the marker is saved; a failed refresh cannot undo success", async (t) => {

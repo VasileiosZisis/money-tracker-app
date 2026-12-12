@@ -1,6 +1,6 @@
 # CashContour — Native Mobile Design Specification
 
-**Status:** Owner-approved design direction. The owner approved the original design on 10 December 2026, the refinements on 11 December 2026, and the final polishing corrections after the second physical Android review. The final physical Android review of `b2a56f3` recorded all eight checklist items as satisfactory, and the owner approved the conditional amount inspection fallback. Formal Phase A implementation acceptance remains open.
+**Status:** Phase A accepted by the owner at `a015d644349548d662abda388a68285bff5923fb`. The owner approved the original design on 10 December 2026, the refinements on 11 December 2026, and the final polishing corrections after the second physical Android review. The final physical Android review of `b2a56f3` recorded all eight checklist items as satisfactory. The owner approved the conditional amount inspection fallback and authorized Phase B, which is in progress.
 **Canonical repository path:** `docs/MOBILE_DESIGN_SPEC.md`  
 **Milestone:** Phase A — Design foundation and navigation, within native feature parity  
 **Target:** Shared Android/iOS application; Android-first verification
@@ -176,6 +176,12 @@ Type changes clear classification but retain amount/date/source/note. No automat
 
 Save confirms server result, closes entry, returns to originating workspace and announces brief success. No separate success/Done screen and no automatic Add another workflow. Edit reuses components with original field values, Save changes, explicit discard and stale-update protections. New entry remains Expense default on subsequent opens.
 
+Phase B connects this form to the authenticated calendar, transaction history,
+and shared write services. A transaction associated with a planned occurrence
+retains its financial type. If the latest saved version acquires that
+restriction while the form is open, accepting the latest version restores its
+compatible classification and preserves the other draft fields.
+
 Retain current durable receipt and interrupted-save protection. Confirmed rejection permits correction; uncertain outcome is not a failed transaction. Show pending type, amount, date and classification when available, offer safe same-input retry with original key or history review, and block an unsafe replacement until resolved. Never auto-retry ambiguous writes or discard a pending receipt when closing the form. Account switching/sign-out clears account-scoped visible draft/cache state while preserving required durable server receipt semantics. Existing production expense contract remains supported.
 
 ## 7. Categories — independent root workspace
@@ -274,7 +280,7 @@ The initial handover marked every representative area Partial; do not carry thos
 
 The final physical Android review of `b2a56f3` recorded eight satisfactory checks. The owner separately approved the conditional amount inspection in §3.4. Android emulator checks for the correction cover 320 dp and 339 dp at 145% text scale in Light and Dark, both signed maximum USD amounts, an ordinary expense, and French Canadian and Arabic currency formats. The checks include modal dismissal by Close and Android Back, exact clipboard round-trip, and separate inspection and financial-row taps. Mobile lint, typecheck and the targeted regression tests passed.
 
-TalkBack, VoiceOver and iOS rendering remain unverified. Keep the [native SVG dependency advisories](MOBILE_DEPENDENCY_ADVISORIES.md), fresh EAS archive inspection and signed physical iOS release gate in release review. Formal Phase A owner acceptance remains open.
+The owner formally accepted Phase A at `a015d644349548d662abda388a68285bff5923fb` with TalkBack, VoiceOver, iOS rendering, screen-reader focus and announcements, and automated modal and clipboard-failure coverage deferred. The [native SVG dependency advisories](MOBILE_DEPENDENCY_ADVISORIES.md), fresh EAS archive inspection and mandatory signed physical iOS verification before iOS release remain in effect. Phase B is authorized as a functional integration against the accepted designs.
 
 ## 12. Reconciliations, open implementation details and owner review
 
