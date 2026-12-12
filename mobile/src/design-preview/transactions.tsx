@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Keyboard, RefreshControl, TextInput, View } from "react-native";
 
-import { Action, Card, Columns, Content, Copy, Feedback, MoneyRow, Segments, usePicker } from "@/components/native-ui";
+import { Action, Card, Content, Copy, Feedback, MoneyRow, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { TransactionFields } from "@/components/transaction-fields";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { formatLocalDate, formatMoney } from "@/finance/format";
@@ -64,14 +64,13 @@ export function Transactions() {
     </Card>}
     <Card>
       <Segments options={types} value={filters.type} choose={(value) => filter("type", value)} label="Transaction type" />
-      <Columns>
-      <View style={{ flex: 1 }}><Action kind="selector" label={categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category"} onPress={() => picker.open({
-        title: "Filter by category", options: categoryChoices, selected: filters.category, choose: (id) => filter("category", id),
-      })} /></View>
-      <View style={{ flex: 1 }}><Action kind="selector" label={subcategoryChoices.find(({ id }) => id === filters.subcategory)?.label ?? "Choose subcategory"} onPress={() => picker.open({
-        title: "Filter by subcategory", options: subcategoryChoices, selected: filters.subcategory, choose: (id) => filter("subcategory", id),
-      })} /></View>
-      </Columns>
+      <SelectorPair first={{ label: categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category",
+        onPress: () => picker.open({
+          title: "Filter by category", options: categoryChoices, selected: filters.category, choose: (id) => filter("category", id),
+        }) }} second={{ label: subcategoryChoices.find(({ id }) => id === filters.subcategory)?.label ?? "Choose subcategory",
+        onPress: () => picker.open({
+          title: "Filter by subcategory", options: subcategoryChoices, selected: filters.subcategory, choose: (id) => filter("subcategory", id),
+        }) }} />
       {filtered && <Action kind="text" label="Reset filters" onPress={() => { setFilters(cleanFilters); setLimit(4); }} />}
     </Card>
     <ScreenState />

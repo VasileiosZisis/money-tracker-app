@@ -4,8 +4,11 @@
 pilot completed on December 6, 2026. The owner approved the consolidated
 [Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) on December 10, 2026.
 After physical Android review of `d833ea0`, the owner approved the consolidated
-Phase A design refinements on December 11, 2026. Acceptance of the refined
-implementation remains open at the second Phase A owner-review gate.
+Phase A design refinements on December 11, 2026. The owner subsequently
+completed the second physical Android review of `c6920cb` with all 29
+checklist items satisfactory and approved the nine final polishing corrections.
+Phase A implementation acceptance remains open at the final owner-acceptance
+gate. The signed physical iOS release gate remains mandatory.
 
 ## Objective and baseline
 
@@ -62,6 +65,8 @@ drawer for Transactions, Categories, Planned and Settings. Establish shared
 CashContour palette, typography, accessibility and appearance behavior.
 Exercise the six workspaces and contextual Add flow using an isolated native
 preview with fictional records, while keeping the live native MVP operational.
+The [native dependency advisory record](MOBILE_DEPENDENCY_ADVISORIES.md)
+documents the SVG-related transitive findings for release review.
 
 **Accept when** the owner has reviewed the implemented representative flows
 against the [review matrix](MOBILE_DESIGN_SPEC.md#112-representative-review-matrix),

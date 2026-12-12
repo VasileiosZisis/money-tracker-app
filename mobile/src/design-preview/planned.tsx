@@ -20,7 +20,7 @@ export function Planned() {
   const { data, scene, open, plannedTarget } = usePreview();
   const classification = useClassification();
   const scroll = useWorkspaceScroll("Planned");
-  const [section, setSection] = useState<"Monthly" | "Recurring">("Monthly");
+  const [section, setSection] = useState<"Monthly" | "Manage plans">("Monthly");
   const [month, setMonth] = useState(plannedTarget?.month ?? currentMonth);
   const [type, setType] = useState<typeof planTypes[number]>("All");
   const [filter, setFilter] = useState<typeof states[number]>("Active");
@@ -48,15 +48,16 @@ export function Planned() {
   }
 
   return <Content {...scroll}>
-    <Segments options={["Monthly", "Recurring"] as const} value={section} choose={setSection} label="Planned view" />
-    {monthly ? <>
+    <Segments options={["Monthly", "Manage plans"] as const} value={section} choose={setSection} label="Planned view" />
+    <Action label="Add planned item" kind="primary" onPress={() => open({ kind: "template" })} />
+    {monthly && <>
       <MonthControl month={month} choose={setMonth} />
       <Card title="Pending this month">
         {!hasPreviewData(scene) || data.revised || month !== currentMonth ? <Feedback text="Pending totals are unavailable for this reference view." /> :
           <Columns><View style={{ flex: 1 }}><Metric label="Bills to pay / reserved" value={scene === "Empty" ? "$0.00" : "$915.00"} /></View>
             <View style={{ flex: 1 }}><Metric label="Expected income" value={scene === "Empty" ? "$0.00" : "$225.00"} /></View></Columns>}
       </Card>
-    </> : <Action label="Add planned item" kind="primary" onPress={() => open({ kind: "template" })} />}
+    </>}
     <Segments options={planTypes} value={type} choose={setType} label="Planned item type" />
     {monthly ? <Action kind="text" label={showHandled ? "Hide handled items" : "Show handled items"} selected={showHandled} onPress={() => setShowHandled((value) => !value)} />
       : <Segments options={states} value={filter} choose={setFilter} label="Recurring status" />}

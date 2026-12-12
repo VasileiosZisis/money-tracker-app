@@ -5,8 +5,9 @@ const test = require("node:test");
 
 const { trackHeader, visibleHeader } = require("../src/components/scroll-direction.ts");
 const { intactAmountWidth, isNumericDisplay, stackFinancialRow } = require("../src/components/amount-layout.ts");
+const { segmentsStack, selectorPairWidths } = require("../src/components/control-layout.ts");
 const { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } = require("../src/components/shell-geometry.ts");
-const { chartAxis, chartIndexAt, chartLabelIndices } = require("../src/design-preview/chart-geometry.ts");
+const { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } = require("../src/design-preview/chart-geometry.ts");
 const { accountCalendar } = require("../src/finance/calendar-context.ts");
 const { createPreferencePersistence } = require("../src/theme/preference-persistence.ts");
 const { currentMonth, records } = require("../src/design-preview/fixtures.ts");
@@ -81,6 +82,31 @@ test("financial row width accounts for signs, long currencies and increased text
   assert.equal(stackFinancialRow(max, "A long category name", 225, 1.45), true);
   assert.equal(stackFinancialRow("$10.00", "Rent", 270, 1), false);
   assert.ok(intactAmountWidth(max, 16, 1.45) > intactAmountWidth(max, 16, 1));
+});
+
+test("classification selectors reserve more width for subcategories and stack with long or scaled labels", () => {
+  const normal = [100, 120];
+  const widths = selectorPairWidths(normal, 329, 1);
+  assert.ok(widths[1] > widths[0]);
+  assert.ok(widths[0] + widths[1] + 8 <= 329);
+  assert.equal(selectorPairWidths(normal, 275, 1), null);
+  assert.equal(selectorPairWidths(normal, 329, 1.45), null);
+  assert.equal(selectorPairWidths([100, 182], 329, 1), null);
+});
+
+test("segmented controls stack when scaled words or icons cannot fit equal-width buttons", () => {
+  assert.equal(segmentsStack([20, 54, 60], 3, 329, false), false);
+  assert.equal(segmentsStack([34, 79, 87], 3, 274, false), true);
+  assert.equal(segmentsStack([49, 45, 37], 3, 234, true), true);
+});
+
+test("line markers show inspected, incomplete and isolated observations only", () => {
+  assert.equal(showLineMarker(false, false, 3, 5), false);
+  assert.equal(showLineMarker(false, false, undefined, 5), false);
+  assert.equal(showLineMarker(true, false, 3, 5), true);
+  assert.equal(showLineMarker(false, true, 3, undefined), true);
+  assert.equal(showLineMarker(false, false, undefined, null), true);
+  assert.equal(showLineMarker(false, false, NaN, 0), false);
 });
 
 test("charts handle flat, empty, zero-crossing, and sparse series without losing selection", () => {

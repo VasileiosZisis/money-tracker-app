@@ -8,12 +8,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppearance } from "@/theme/appearance";
 import { tokens, type Palette } from "@/theme/colors";
 import { intactAmountWidth, isNumericDisplay, stackFinancialRow } from "./amount-layout";
+import { segmentsStack, selectorPairGap, selectorPairWidths } from "./control-layout";
 import { NativeIcon, type IconName } from "./native-icon";
 
 type NativeView = ComponentRef<typeof View>;
 const FocusScope = createContext<{
   remember: (view: NativeView | null) => void; previous: () => NativeView | null;
 } | null>(null);
+const CardPadding = createContext(0);
 
 export function ControlFocusProvider({ children }: PropsWithChildren) {
   const previous = useRef<NativeView>(null);
@@ -45,16 +47,17 @@ export function Card({ title, children, inset, trailing, compact }: PropsWithChi
   title?: string; inset?: boolean | "tinted"; trailing?: ReactNode; compact?: boolean;
 }>) {
   const { palette } = useAppearance();
+  const padding = inset || compact ? 12 : 16;
   return <View style={[styles.card, {
     borderColor: palette.border, borderWidth: inset ? 0 : StyleSheet.hairlineWidth,
     backgroundColor: inset === "tinted" ? palette.accent : inset ? palette.muted : palette.card,
-    borderRadius: inset ? tokens.radius.inset : tokens.radius.card, padding: inset || compact ? 12 : 16,
+    borderRadius: inset ? tokens.radius.inset : tokens.radius.card, padding,
     gap: compact ? 5 : 9,
   }]}>
     {title && (trailing ? <View style={styles.cardHeader}>
       <Copy variant="heading" accessibilityRole="header" style={{ flexGrow: 1 }}>{title}</Copy>{trailing}
     </View> : <Copy variant="heading" accessibilityRole="header">{title}</Copy>)}
-    {children}
+    <CardPadding.Provider value={padding}>{children}</CardPadding.Provider>
   </View>;
 }
 
@@ -85,27 +88,73 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
     {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
     {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
     {kind !== "icon" && <Copy variant="label" tone={tone}
-      style={{ textAlign: row ? "left" : "center", flex: row ? 1 : undefined, flexShrink: 1 }}>{label}</Copy>}
-    {kind === "selector" && <NativeIcon name="down" color={palette.mutedForeground} size={16} />}
+      style={{ textAlign: row ? "left" : "center", flex: row ? 1 : undefined, flexShrink: 1, minWidth: 0 }}>{label}</Copy>}
+    {kind === "selector" && <View style={styles.selectorChevron}>
+      <NativeIcon name="down" color={palette.mutedForeground} size={16} />
+    </View>}
   </Pressable>;
+}
+
+type Selector = Pick<Parameters<typeof Action>[0], "label" | "onPress" | "disabled">;
+
+function useControlLabelWidths(labels: readonly string[]) {
+  const { fontsLoaded } = useAppearance();
+  const { fontScale } = useWindowDimensions();
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const keyOf = (label: string) => `${fontScale}/${fontsLoaded}/${label}`;
+  const probe = <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={styles.labelProbe}>
+    <View style={styles.labelProbeContent}>{[...new Set(labels)].map((label) => {
+      const key = keyOf(label);
+      return widths[key] === undefined && <Copy key={key} variant="label" numberOfLines={1}
+        onTextLayout={({ nativeEvent }) => {
+          const width = nativeEvent.lines[0]?.width;
+          if (width) setWidths((previous) => previous[key] === width ? previous : { ...previous, [key]: width });
+        }}>{label}</Copy>;
+    })}</View>
+  </View>;
+  return {
+    probe,
+    widthOf: (label: string) => widths[keyOf(label)] ?? [...label].reduce((width, character) =>
+      width + (/^[\x00-\x7f]$/.test(character) && !/[MW@%]/.test(character) ? 7.4 : 14) * fontScale, 0),
+  };
+}
+
+export function SelectorPair({ first, second, surface }: { first: Selector; second: Selector; surface?: boolean }) {
+  const { palette } = useAppearance();
+  const { fontScale, width: screen } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const labels = useControlLabelWidths([first.label, second.label]);
+  const widths = selectorPairWidths([labels.widthOf(first.label), labels.widthOf(second.label)], width || screen - 64, fontScale);
+  return <View style={{ flexDirection: widths ? "row" : "column", gap: selectorPairGap }}
+    onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    {[first, second].map((selector, index) => <View key={index}
+      style={[widths && { flexBasis: widths[index], flexGrow: 1, minWidth: 0 },
+        surface && { backgroundColor: palette.surface, borderRadius: tokens.radius.control }]}>
+      <Action kind="selector" {...selector} />
+    </View>)}
+    {labels.probe}
+  </View>;
 }
 
 export function Segments<T extends string>({ options, value, choose, label, icons }: {
   options: readonly T[]; value: T; choose: (value: T) => void; label: string; icons?: Partial<Record<T, IconName>>;
 }) {
   const { palette } = useAppearance();
-  const { fontScale, width: screen } = useWindowDimensions();
+  const { width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
-  const longest = Math.max(...options.map((item) => item.length));
-  const stacked = (longest * 6.7 * fontScale + (icons ? 30 : 14)) * options.length > (width || screen - 64);
+  const words = options.flatMap((item) => item.split(/\s+/));
+  const labels = useControlLabelWidths(words);
+  const stacked = segmentsStack(words.map(labels.widthOf), options.length, width || screen - 64, !!icons);
   return <View accessibilityLabel={label} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-    style={[styles.segments, { backgroundColor: palette.muted }, stacked && { flexDirection: "column" }]}>
+    style={[styles.segments, { backgroundColor: palette.segmentTrack }, stacked && { flexDirection: "column" }]}>
     {options.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityLabel={item}
       accessibilityState={{ selected: value === item }} onPress={() => { if (item !== value) choose(item); }}
-      style={({ pressed }) => [styles.segment, !stacked && { flex: 1 }, value === item && { backgroundColor: palette.surface }, pressed && { opacity: 0.72 }]}>
+      style={({ pressed }) => [styles.segment, !stacked && { flex: 1 }, value === item && { backgroundColor: palette.segmentSelected }, pressed && { opacity: 0.72 }]}>
       {icons?.[item] && <NativeIcon name={icons[item]} color={value === item ? palette.primary : palette.mutedForeground} size={16} />}
       <Copy variant="label" tone={value === item ? "primary" : "mutedForeground"} style={{ textAlign: "center", flexShrink: 1 }}>{item}</Copy>
     </Pressable>)}
+    {labels.probe}
   </View>;
 }
 
@@ -141,11 +190,10 @@ export function Amount({ value, size = "money", tone }: {
   if (!isNumericDisplay(value)) return <Copy variant="label" tone={tone ?? "mutedForeground"}>{value}</Copy>;
   const intrinsic = intactAmountWidth(value, tokens.type[size], fontScale);
   const overflow = intrinsic > (width || screen - 64);
-  const content = <Copy selectable variant={size} numberOfLines={1} tone={tone ?? (/^[−-]/.test(value) ? "destructive" : "foreground")}
-    style={overflow ? { minWidth: intrinsic } : undefined}>{value}</Copy>;
+  const content = <Copy selectable variant={size} numberOfLines={1} tone={tone ?? (/^[−-]/.test(value) ? "destructive" : "foreground")}>{value}</Copy>;
   return <View style={{ maxWidth: "100%", minWidth: 0 }} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
     {overflow ? <ScrollView horizontal accessibilityLabel={value} accessibilityHint="Swipe horizontally to see the full amount"
-      showsHorizontalScrollIndicator nestedScrollEnabled>{content}</ScrollView> : content}
+      showsHorizontalScrollIndicator persistentScrollbar nestedScrollEnabled>{content}</ScrollView> : content}
   </View>;
 }
 
@@ -164,25 +212,33 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
+  const cardPadding = use(CardPadding);
   const target = useRef<NativeView>(null);
   const { fontScale, width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
-  const available = (width || screen - 64) - (icon ? 28 : 0) - (onPress ? 19 : 0);
+  const rowWidth = width || screen - 64;
+  const available = rowWidth - (icon ? 28 : 0) - (onPress ? 19 : 0);
   const stacked = !!amount && stackFinancialRow(amount, title, available, fontScale);
   const amountWidth = amount && isNumericDisplay(amount) ? intactAmountWidth(amount, tokens.type.money, fontScale) : undefined;
+  const useCardPadding = stacked && amountWidth && amountWidth > rowWidth;
   const content = <>
-    {icon && <NativeIcon name={icon} color={palette[tone ?? "mutedForeground"]} size={18} />}
-    <View style={[styles.rowBody, stacked && { flexDirection: "column", alignItems: "flex-start", gap: 3 }]}>
-      <View style={{ flexShrink: 1, gap: 3 }}>
-        <Copy variant="label">{title}</Copy>
-        {subtitle && <Copy variant="small" tone="mutedForeground">{subtitle}</Copy>}
-        {status && <StatusLine text={status} tone={statusTone} />}
+    <View style={styles.rowLine}>
+      {icon && <NativeIcon name={icon} color={palette[tone ?? "mutedForeground"]} size={18} />}
+      <View style={styles.rowBody}>
+        <View style={{ flexShrink: 1, gap: 3 }}>
+          <Copy variant="label">{title}</Copy>
+          {subtitle && <Copy variant="small" tone="mutedForeground">{subtitle}</Copy>}
+          {status && <StatusLine text={status} tone={statusTone} />}
+        </View>
+        {amount && !stacked && <View style={{ minWidth: amountWidth, flexShrink: 0 }}>
+          <Amount value={amount} tone={tone} />
+        </View>}
       </View>
-      {amount && <View style={stacked ? { width: "100%" } : { minWidth: amountWidth, flexShrink: 0 }}>
-        <Amount value={amount} tone={tone} />
-      </View>}
+      {onPress && <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />}
     </View>
-    {onPress && <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />}
+    {amount && stacked && <View style={useCardPadding ? { marginHorizontal: -Math.max(0, cardPadding - 3) } : undefined}>
+      <Amount value={amount} tone={tone} />
+    </View>}
   </>;
   const props = { style: [styles.row, { borderTopColor: palette.border }, selected && { backgroundColor: palette.accent }],
     onLayout: ({ nativeEvent }: Parameters<NonNullable<React.ComponentProps<typeof View>["onLayout"]>>[0]) => setWidth(nativeEvent.layout.width) };
@@ -326,10 +382,13 @@ export const styles = StyleSheet.create({
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
   action: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.control, minHeight: 48, minWidth: 48,
     paddingHorizontal: 10, paddingVertical: 6, gap: 7, flexDirection: "row", justifyContent: "center", alignItems: "center" },
-  selector: { justifyContent: "flex-start", paddingHorizontal: 8 },
+  selector: { justifyContent: "flex-start", paddingHorizontal: 6, columnGap: 6 },
+  selectorChevron: { width: 16, flexShrink: 0, alignSelf: "center" },
+  labelProbe: { position: "absolute", width: 0, height: 0, opacity: 0, overflow: "hidden" },
+  labelProbeContent: { position: "absolute", top: 0, left: 0, width: 4096 },
   month: { flexDirection: "row", alignItems: "center", borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
-  row: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    minHeight: 48, gap: 7, paddingVertical: 7 },
+  row: { borderTopWidth: StyleSheet.hairlineWidth, minHeight: 48, justifyContent: "center", gap: 4, paddingVertical: 7 },
+  rowLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
   rowBody: { flex: 1, minWidth: 0, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
   input: { borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 3, paddingVertical: 8, fontSize: 16 },
   amountInput: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },

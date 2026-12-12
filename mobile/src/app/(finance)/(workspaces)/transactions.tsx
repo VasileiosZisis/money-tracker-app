@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
-import { Action, Columns, Copy, MoneyRow, MonthStepper, Segments, usePicker } from "@/components/native-ui";
+import { Action, Copy, MoneyRow, MonthStepper, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 
 import { AccountApiError, type Transaction, type TransactionType } from "@/auth/account-api";
@@ -177,14 +177,10 @@ export default function TransactionsScreen() {
               next={next !== month ? () => setSelectedMonth(next) : undefined} />
             <Segments options={types} label="Transaction type" value={filters.type === "INCOME" ? "Income" : filters.type === "EXPENSE" ? "Expense" : "All"}
               choose={(type) => setFilters({ type: type === "Income" ? "INCOME" : type === "Expense" ? "EXPENSE" : undefined })} />
-            <Columns>
-              <View style={[styles.filterField, { backgroundColor: palette.surface }]}>
-                <Action label={activeCategory?.name ?? "All categories"} kind="selector" onPress={() => chooseFilter("categoryId")} disabled={!categories.data} />
-              </View>
-              <View style={[styles.filterField, { backgroundColor: palette.surface }]}>
-                <Action label={activeSubcategory?.name ?? "All subcategories"} kind="selector" onPress={() => chooseFilter("subcategoryId")} disabled={!categories.data} />
-              </View>
-            </Columns>
+            <SelectorPair surface first={{ label: activeCategory?.name ?? "All categories",
+              onPress: () => chooseFilter("categoryId"), disabled: !categories.data }}
+              second={{ label: activeSubcategory?.name ?? "All subcategories",
+                onPress: () => chooseFilter("subcategoryId"), disabled: !categories.data }} />
             {(selectedMonth !== undefined || filters.type || filters.categoryId || filters.subcategoryId) && <View style={styles.filters}>
               {selectedMonth !== undefined && <Action label="Current month" kind="text" onPress={() => setSelectedMonth(undefined)} />}
               {!!(filters.type || filters.categoryId || filters.subcategoryId) && <Action label="Reset filters" kind="text" onPress={() => setFilters({})} />}
@@ -217,7 +213,6 @@ const styles = StyleSheet.create({
   review: { gap: 8, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12 },
   date: { marginBottom: 8, marginTop: 4 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  filterField: { flexGrow: 1, flexBasis: 0, borderRadius: 10 },
   row: { paddingHorizontal: 10 },
   footer: { paddingVertical: 10 },
 });

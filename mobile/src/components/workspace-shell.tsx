@@ -7,7 +7,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Path, Rect } from "react-native-svg";
 
 import { Action, Copy, PreviewLabel } from "@/components/native-ui";
 import { NativeIcon, type IconName } from "@/components/native-icon";
@@ -234,7 +234,10 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
               const selected = current === destination;
               return <Pressable key={destination} onPress={() => navigate(destination)} accessibilityRole="tab"
                 accessibilityState={{ selected }} style={styles.destination}>
-                <View style={[styles.navIcon, selected && { backgroundColor: palette.accent }]}>
+                <View style={styles.navIcon}>
+                  {selected && <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" accessible={false}>
+                    <Rect width="100%" height="100%" rx={12.5} fill={palette.accent} />
+                  </Svg>}
                   <NativeIcon name={destination === "Dashboard" ? "dashboard" : "insights"} color={selected ? palette.primary : palette.mutedForeground} />
                 </View>
                 <Copy variant="small" tone={selected ? "primary" : "mutedForeground"} style={{ textAlign: "center" }}>{destination}</Copy>
@@ -290,7 +293,7 @@ const styles = StyleSheet.create({
   calendarWrapped: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", paddingLeft: 10, gap: 4 },
   navigation: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingHorizontal: 5 },
   destination: { flex: 1, minHeight: 52, alignItems: "center", justifyContent: "center", paddingVertical: 4, gap: 1 },
-  navIcon: { width: 42, height: 25, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  navIcon: { width: 42, height: 25, alignItems: "center", justifyContent: "center" },
   addTarget: { width: 74, minHeight: 78, alignItems: "center", paddingTop: addTop, paddingBottom: 3, gap: 2 },
   add: { width: addDiameter, height: addDiameter, borderRadius: addDiameter / 2, alignItems: "center", justifyContent: "center" },
   avatar: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },

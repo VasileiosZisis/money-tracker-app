@@ -5,7 +5,7 @@ import Svg, { Circle, Line, Rect, Text } from "react-native-svg";
 
 import { Action, Amount, Card, Copy, MoneyRow, percentWidth, usePicker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
-import { chartAxis, chartIndexAt, chartLabelIndices } from "./chart-geometry";
+import { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } from "./chart-geometry";
 
 type Point = {
   label: string;
@@ -104,8 +104,8 @@ export function InspectChart({ points, names, selectedIndex, onInspect, onDrill,
               strokeDasharray={point.incomplete || points[i + 1]?.incomplete ? "5 4" : undefined} />;
           }))}
           {!vertical && points.map((point, i) => point.values.map((value, series) => {
-            const isolated = points[i - 1]?.values[series] == null && points[i + 1]?.values[series] == null;
-            if (value === null || !Number.isFinite(value) || (points.length > 8 && i !== index && !point.incomplete && !isolated)) return null;
+            if (value === null || !Number.isFinite(value) ||
+              !showLineMarker(i === index, point.incomplete ?? false, points[i - 1]?.values[series], points[i + 1]?.values[series])) return null;
             const color = seriesColors[series % seriesColors.length];
             return <Circle key={i + "-" + series} cx={dx(i)} cy={scale(value)} r={i === index ? 4.5 : 3}
               fill={point.incomplete ? palette.surface : color} stroke={i === index ? palette.foreground : color} strokeWidth={1.4} />;

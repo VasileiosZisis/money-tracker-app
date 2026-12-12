@@ -32,3 +32,8 @@ export function chartLabelIndices(count: number, width: number, minGap: number) 
   const slots = Math.max(1, Math.min(count - 1, Math.floor(width / minGap)));
   return Array.from({ length: slots + 1 }, (_, index) => Math.round(index / slots * (count - 1)));
 }
+
+export function showLineMarker(selected: boolean, incomplete: boolean,
+  previous: number | null | undefined, next: number | null | undefined) {
+  return selected || incomplete || (!Number.isFinite(previous) && !Number.isFinite(next));
+}
