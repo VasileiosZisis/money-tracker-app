@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 import { Action, Copy, MoneyRow, MonthStepper, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
@@ -10,6 +10,7 @@ import { useFinance } from "@/finance/finance-context";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { adjacentMonth, formatLocalDate, formatMoney, formatPeriod } from "@/finance/format";
 import { FinancialSessionMessage, FinanceButton, ReadMessage } from "@/finance/read-states";
+import { useAppearance } from "@/theme/appearance";
 
 type Filters = { type?: TransactionType; categoryId?: string; subcategoryId?: string };
 type Selector = "categoryId" | "subcategoryId";
@@ -19,8 +20,10 @@ const types = ["All", "Income", "Expense"] as const;
 const noCategories = [{ id: "", label: "All categories" }];
 const noSubcategories = [{ id: "", label: "All subcategories" }];
 
-function TransactionRow({ transaction, currency, first, last }: { transaction: Transaction; currency: string; first: boolean; last: boolean }) {
-  const { palette } = useFinance();
+const TransactionRow = memo(function TransactionRow({ transaction, currency, first, last }: {
+  transaction: Transaction; currency: string; first: boolean; last: boolean;
+}) {
+  const { palette } = useAppearance();
   const { amount, type, category, subcategory, source, note } = transaction;
   const income = type === "INCOME";
   const secondary = [subcategory?.name, source, note ? "Has note" : null, category.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
@@ -32,7 +35,7 @@ function TransactionRow({ transaction, currency, first, last }: { transaction: T
       icon={income ? "income" : "expense"} tone={income ? "success" : "destructive"}
       onPress={() => router.push({ pathname: "/transaction-detail", params: { id: transaction.id } })} />
   </View>;
-}
+});
 
 export default function TransactionsScreen() {
   const { scope, account, palette, entryRecovery, historyViewRef } = useFinance();
@@ -63,23 +66,26 @@ export default function TransactionsScreen() {
     staleTime: 30_000,
     enabled: scope.ready,
   });
+  const pages = history.data?.pages;
+  const sections = useMemo(() => {
+    const seen = new Set<string>();
+    const grouped = new Map<string, Transaction[]>();
+    for (const page of pages ?? []) {
+      for (const row of page.items) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        const sameDate = grouped.get(row.localDate);
+        if (sameDate) sameDate.push(row);
+        else grouped.set(row.localDate, [row]);
+      }
+    }
+    return [...grouped].map(([date, data]) => ({ date, data }));
+  }, [pages]);
   if (!scope.ready) {
     return <View style={{ flex: 1, backgroundColor: palette.background, paddingTop: nativeHeaderInset }}>
       <FinancialSessionMessage />
     </View>;
   }
-  const distinct = new Map<string, Transaction>();
-  for (const page of history.data?.pages ?? []) {
-    for (const item of page.items) if (!distinct.has(item.id)) distinct.set(item.id, item);
-  }
-  const rows = [...distinct.values()];
-  const grouped = new Map<string, Transaction[]>();
-  for (const row of rows) {
-    const sameDate = grouped.get(row.localDate);
-    if (sameDate) sameDate.push(row);
-    else grouped.set(row.localDate, [row]);
-  }
-  const sections = [...grouped].map(([date, data]) => ({ date, data }));
   const activeCategory = categories.data?.find((item) => item.id === filters.categoryId);
   const availableCategories = activeCategory ? [activeCategory] : categories.data ?? [];
   const availableSubcategories = availableCategories.flatMap((category) => category.subcategories.map((item) => ({

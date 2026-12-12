@@ -123,8 +123,29 @@ The compact removal confirmation reads **Remove subcategories?** and explains
 the effect on existing records (B-R04). The [isolated history seed](../tests/postgres/phase-b-owner-review.sql)
 adds 80 current-month and 40 previous-month fictional transactions with
 paginated classification matches (B-R05). The web Transactions list shows
-available Subcategory, Source and Note (B-R06). Final physical retesting of
-History and filters and Transaction editing and formal acceptance are pending.
+available Subcategory, Source and Note (B-R06).
+
+The final physical Samsung review at
+`61c58fee2b794e467f48c10e5ad6caa5e0c9826e` confirmed History and filters,
+including Load more, cross-client transaction editing and Source visibility, and
+the centered classification filters. The earlier functional results still
+stand. The owner reported a separate responsiveness issue (B-R08), with
+roughly one second or more of perceived latency when opening, closing, saving,
+and changing screens. Phase B remains at the owner-acceptance gate while that
+issue is investigated and retested.
+
+The Samsung investigation reproduced slow local actions. In a repeat without
+Android trace collection, the development bundle took about 0.71 s to show a
+warm classification picker. The same candidate, handset and APK took about
+0.47 s with an optimized local JavaScript bundle. The traced development run
+showed sustained JavaScript CPU use during local actions. The private HTTPS
+read checks from the development PC took 9–23 ms. The candidate now uses
+optimized JavaScript for the physical review, preserves the originating
+workspace header behind nested screens, and reuses unchanged native history
+sections and rows. The optimized local bundle retains the development APK,
+and several measured interactions still exceed the proposed responsiveness
+targets. Final physical B-R08 retesting and formal Phase B acceptance remain
+with the owner.
 
 **Accept when** same-account Android and web agree after add, edit and delete,
 history can still filter archived entries, category changes preserve existing

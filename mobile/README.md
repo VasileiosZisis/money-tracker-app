@@ -110,6 +110,19 @@ account origin must still be reachable on the device. Expo Go runs the
 fictional Phase A preview. The normal authenticated client uses the
 development APK's Google sign-in integration.
 
+For a physical responsiveness review, keep the same development APK and
+isolated account, then serve an optimized JavaScript bundle locally. Restart
+the app session from the development launcher after switching Metro modes.
+This keeps the benchmark independent of development-only JavaScript checks.
+
+```powershell
+npm start -- --dev-client --localhost --port 8081 --no-dev --minify
+```
+
+Compare runs on the same handset, dataset, and private network. Keep Metro
+mode and native build type in the results. An optimized JavaScript bundle in a
+development APK does not replace signed release verification. [Expo development and production modes](https://docs.expo.dev/workflow/development-mode/)
+
 Check native and web history against the same fictional account. Verify a
 maximum-precision transaction, linked-plan deletion, archived filtering and
 interrupted-write recovery before owner acceptance. [Acceptance criteria](../docs/MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)

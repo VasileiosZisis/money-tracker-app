@@ -1,4 +1,5 @@
 import { router, Tabs, usePathname } from "expo-router";
+import { useState } from "react";
 
 import { Copy } from "@/components/native-ui";
 import { WorkspaceShell, type Workspace } from "@/components/workspace-shell";
@@ -16,7 +17,11 @@ export default function WorkspacesLayout() {
   const { palette } = useAppearance();
   const { expenseNotice, account, scope } = useFinance();
   const pathname = usePathname();
-  const current = (Object.keys(paths) as Workspace[]).find((workspace) => paths[workspace] === pathname) ?? "Dashboard";
+  const destination = (Object.keys(paths) as Workspace[]).find((workspace) => paths[workspace] === pathname);
+  const [lastWorkspace, setLastWorkspace] = useState<Workspace>(destination ?? "Dashboard");
+  if (destination && destination !== lastWorkspace) setLastWorkspace(destination);
+  // Stack overlays have their own pathname while the underlying tabs stay mounted.
+  const current = destination ?? lastWorkspace;
   return <WorkspaceShell current={current} covered={pathname === "/add-expense"} localDate={scope.ready ? account.localDate : undefined}
     pinHeader={!scope.ready} go={(workspace) => router.navigate(paths[workspace])}
     add={() => router.push({ pathname: "/add-expense", params: { origin: current } })}>
