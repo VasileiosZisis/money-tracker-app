@@ -116,6 +116,9 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
         step("finance.key");
         assert.match(String(first), /^-?\d+$/);
         return [{}];
+      case "lockFinanceWrites":
+        assert.equal(typeof first, "string");
+        return [{}];
       case "lockFinancialAccount": {
         step("finance.account");
         const row = state.sessions.get(String(first));
@@ -360,6 +363,8 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
         for (const [key] of eligible) state.buckets.delete(key);
         return eligible.length;
       }
+      default:
+        throw new Error("Statement has no in-memory test implementation.");
     }
   },
 });

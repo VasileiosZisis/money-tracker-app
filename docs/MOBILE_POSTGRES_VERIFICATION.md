@@ -460,6 +460,18 @@ timeouts and late startup, statement and lock faults, terminal failure,
 interruption and recoverability. A main-based web release candidate and any
 deployment require their own review and authorization.
 
+Run `npm run test:postgres-fixture -- phase-b upgrade` on a guarded disposable
+database after `migrate upgrade`. This suite drives the actual finance
+handlers and web actions on the same fictional account records. It covers
+exact amounts and totals, history and cursor isolation, two competing writers,
+normalized category uniqueness, archived assignments, rename swaps, removal
+effects, and planned transaction deletion. Its fault hooks return errors before
+commit and suppress the acknowledgement after a real commit. It also checks
+receipt replay, incompatible payloads, key closure and account isolation.
+The authentication bridge supplies a fictional web identity. PostgreSQL still
+checks the account settings and records. Production ingress and signed device
+authentication remain separate release checks.
+
 ## Cleanup evidence and transport limitations
 
 Use an independent observer for each case. Allow up to eight seconds

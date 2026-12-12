@@ -10,17 +10,18 @@ type JsonRequestResult =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; code: Extract<ApiErrorCode, "INVALID_REQUEST" | "REQUEST_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE"> };
 
-function hasDuplicateRootMembers(text: string): boolean {
+function hasDuplicateMembers(text: string): boolean {
   // The JSON has already parsed successfully. Skip strings as a unit and decode
-  // key spellings so an escaped key cannot hide a duplicate at the root.
-  const keys = new Set<string>();
+  // key spellings so an escaped key cannot hide a duplicate in any object.
+  const containers: (Set<string> | null)[] = [];
   const tokens = /"(?:[^"\\]|\\.)*"|[[\]{}]/g;
-  let depth = 0;
   for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
     const [token] = match;
-    if (token === "{" || token === "[") depth++;
-    else if (token === "}" || token === "]") depth--;
-    else if (depth === 1) {
+    if (token === "{" || token === "[") containers.push(token === "{" ? new Set() : null);
+    else if (token === "}" || token === "]") containers.pop();
+    else {
+      const keys = containers.at(-1);
+      if (!keys) continue;
       let next = match.index + token.length;
       while (/[ \t\r\n]/.test(text.charAt(next))) next++;
       if (text.charAt(next) !== ":") continue;
@@ -67,7 +68,7 @@ export async function parseApiJsonObject(request: Request): Promise<JsonRequestR
     if (expectedBytes !== null && expectedBytes !== length) return { ok: false, code: "INVALID_REQUEST" };
     const text = utf8.decode(bytes.subarray(0, length));
     const value: unknown = JSON.parse(text);
-    if (value === null || typeof value !== "object" || Array.isArray(value) || hasDuplicateRootMembers(text)) {
+    if (value === null || typeof value !== "object" || Array.isArray(value) || hasDuplicateMembers(text)) {
       return { ok: false, code: "INVALID_REQUEST" };
     }
     return { ok: true, value: value as Record<string, unknown> };

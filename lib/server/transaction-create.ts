@@ -3,7 +3,7 @@ import "server-only";
 import type { TransactionInput } from "@/lib/validators/transaction";
 
 export type TransactionClassificationError = {
-  field: "categoryId" | "subcategoryId";
+  field: "type" | "categoryId" | "subcategoryId";
   message: string;
 };
 

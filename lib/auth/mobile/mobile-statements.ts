@@ -1,9 +1,12 @@
 import "server-only";
 
+import { financeMutationStatements } from "@/lib/server/finance-mutation-statements";
+
 const clock = "date_trunc('milliseconds', clock_timestamp())";
 
 // Only these statements can run through a mobile transaction callback.
 export const mobileStatements = {
+  ...financeMutationStatements,
   clock: ["SELECT", `SELECT ${clock} AS "now"`],
   // Two-integer advisory keys are separate from the bigint transaction receipt keys.
   lockChallengeCapacity: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock(1128480084, 1)"],
@@ -62,17 +65,6 @@ export const mobileStatements = {
   readWriteReceipt: ["SELECT", `
     SELECT "requestDigest", "transactionId" FROM "MobileWriteReceipt"
     WHERE "userId" = $1 AND "operation" = $2 AND "key" = $3::uuid
-  `],
-  lockOwnedCategoryType: ["SELECT", `
-    SELECT "type" FROM "Category" WHERE "userId" = $1 AND "id" = $2 FOR SHARE
-  `],
-  lockOwnedSubcategory: ["SELECT", `
-    SELECT t."id" FROM "Tag" t JOIN "Category" c ON t."categoryId" = c."id"
-    WHERE c."userId" = $1 AND c."id" = $2 AND t."id" = $3 FOR SHARE OF t
-  `],
-  insertFinancialTransaction: ["INSERT", `
-    INSERT INTO "Transaction" ("id", "userId", "type", "amount", "localDate", "categoryId", "tagId", "source", "note", "updatedAt")
-    VALUES ($1, $2, $3::"TransactionType", $4::numeric, $5, $6, $7, $8, $9, ${clock})
   `],
   insertWriteReceipt: ["INSERT", `
     INSERT INTO "MobileWriteReceipt" ("userId", "operation", "key", "requestDigest", "transactionId")

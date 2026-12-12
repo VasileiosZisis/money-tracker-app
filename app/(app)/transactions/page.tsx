@@ -218,7 +218,7 @@ export default async function TransactionsPage({
       subcategoryId: String(formData.get("subcategoryId") ?? ""),
       source: String(formData.get("source") ?? ""),
       note: String(formData.get("note") ?? ""),
-    });
+    }, String(formData.get("revision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -247,7 +247,7 @@ export default async function TransactionsPage({
   async function deleteTransactionAction(formData: FormData) {
     "use server";
 
-    const result = await deleteTransaction(String(formData.get("id") ?? ""));
+    const result = await deleteTransaction(String(formData.get("id") ?? ""), String(formData.get("revision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -367,7 +367,9 @@ export default async function TransactionsPage({
 
                       <InlineEditorPanel editorId={transaction.id}>
                         <TransactionEditForm
+                          key={transaction.revision}
                           id={transaction.id}
+                          revision={transaction.revision}
                           categories={editCategoryOptions}
                           currency={meta.currency}
                           defaultValues={{

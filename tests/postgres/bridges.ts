@@ -24,4 +24,10 @@ export async function getUserIdOrThrow() {
   return fixtureUserId;
 }
 
+export async function getAuthenticatedUserPreferences() {
+  const userId = await getUserIdOrThrow();
+  const { loadAccountPreferences } = await import("../../lib/server/account-preferences");
+  return loadAccountPreferences(userId);
+}
+
 export function revalidatePath() {}

@@ -17,7 +17,7 @@ async function confirmPrisma(client: Prisma.TransactionClient, target: FixtureTa
 }
 
 async function fixtureRecord(client: Prisma.TransactionClient, id: string) {
-  return client.user.create({ data: { id, name: "Fictional fixture", currency: "USD", timeZone: "UTC" } });
+  return client.user.create({ data: { id, name: "Fictional fixture", currency: "USD", timeZone: "UTC", hasCompletedSetup: true } });
 }
 
 async function exists(fixture: Fixture, id: string) {

@@ -706,6 +706,18 @@ test("strict requests reject malformed JSON, unsafe or duplicate root members an
   assert.deepEqual(fake.trace, []);
 });
 
+test("strict financial JSON rejects decoded duplicate members at every nesting level", async () => {
+  const { parseApiJsonObject } = await import("./json-request");
+  for (const body of [
+    '{"transaction":{"amount":"0.01","amou\\u006et":"100.00"}}',
+    '{"renamed":[{"id":"one","name":"First","name":"Second"}]}',
+  ]) {
+    assert.deepEqual(await parseApiJsonObject(post(body)), { ok: false, code: "INVALID_REQUEST" });
+  }
+  const distinct = { transaction: { amount: "0.01" }, renamed: [{ id: "one", name: "First" }, { id: "two", name: "Second" }] };
+  assert.deepEqual(await parseApiJsonObject(post(JSON.stringify(distinct))), { ok: true, value: distinct });
+});
+
 test("media type and content encoding are explicit, and unsupported representations are never read", async () => {
   const representations: HeadersInit[] = [
     { "content-type": "text/plain" }, { "content-type": "application/json; charset=utf-16" },

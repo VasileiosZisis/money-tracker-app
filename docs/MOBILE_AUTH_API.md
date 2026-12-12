@@ -1,8 +1,8 @@
 # Versioned mobile authentication API
 
 The mobile API implements four authentication handlers, an account read,
-three financial reads, and transaction creation and reconciliation using the
-same bearer guard. The API is disabled by default. Only the exact server-side
+financial reads, and transaction and classification writes using the same bearer
+guard. The API is disabled by default. Only the exact server-side
 value `true` for `MOBILE_AUTH_API_ENABLED` enables it. Leave it unset or set
 it to `false` in automatic Vercel previews and any environment that has yet
 to meet the enablement gates. The flag is resolved per request before
@@ -18,8 +18,8 @@ An optional UTF-8 charset and identity content encoding are supported.
 Application responses carry `Cache-Control: private, no-store` and a new
 server-generated `X-Request-Id`. The API ignores incoming correlation IDs.
 Success uses `{data: ...}`. Failures use
-`{error: {code, message, requestId}}` with static messages. The current
-validation errors omit optional field details. Logout success has no body.
+`{error: {code, message, requestId}}` with static messages. Financial
+validation can include safe `fieldErrors`. Logout success has no body.
 The routes use `force-dynamic`. Explicit OPTIONS rejection returns the
 application envelope and `Allow: POST` without CORS. Next.js supplies the
 other unsupported-method responses. Unsupported methods are rejected
@@ -37,11 +37,10 @@ confirm they reach none of the auth services.
 Expiry strings are ISO 8601 UTC. The parser enforces 16 KiB on declared and
 received byte counts, cancels an oversized stream, and rejects invalid
 lengths, mismatches, invalid UTF-8, malformed JSON and unsupported
-representations. It rejects duplicate root object members, including
-escaped spellings of the same name. The current schemas accept only an
-empty object or string-valued fields and reject unknown keys, so nested
-objects cannot enter auth. Future schemas that accept nested objects need a
-duplicate-member policy for those objects. Credential values are used
+representations. It rejects repeated member names in every JSON object,
+including escaped spellings of the same name and objects nested in arrays.
+Authentication schemas accept empty objects or string-valued fields and
+reject unknown keys. Credential values are used
 exactly as supplied. The Google token length bound still applies, along with
 the overall JSON byte limit.
 
@@ -127,6 +126,75 @@ If there is no committed receipt, the same lock closes the key and returns
 `200 {data: {status: "closed"}}`. Closing the key prevents a delayed request
 from creating the previous expense. It does not create a transaction.
 Both write handlers use the authenticated account rate limit.
+
+### Phase B transaction and classification records
+
+These additive paths preserve the installed app's existing history,
+category-reference, creation, and transaction-reconciliation envelopes. Detail
+reads have no query or body. Every mutation takes a JSON object and one UUIDv4
+`Idempotency-Key`. Optional transaction fields use the same trimming, limits
+and null handling as creation. Write successes use `{data: {id}}`.
+
+| Method and path under `/api/v1` | Request | Result |
+| --- | --- | --- |
+| `GET /transactions/{id}` | None | `200` with the history row fields, `revision`, `deletionRevision`, and `planned` occurrences. |
+| `PATCH /transactions/{id}` | `{revision, transaction}` | `200` with the updated transaction ID. Transaction contains `type`, `amount`, `localDate`, `categoryId`, and optional `subcategoryId`, `source`, and `note`. |
+| `DELETE /transactions/{id}` | `{revision}` using the detail's `deletionRevision` | `200` with the deleted transaction ID, including successful matching replays. |
+| `GET /categories/{id}` | None | `200` with ID, name, type, archive state, subcategory IDs and names, and `revision`. |
+| `POST /categories` | `{name, type, subcategoryNames?}` | `201` with the new category ID. |
+| `PATCH /categories/{id}` | `{revision, name?, renamed, added, removed}` | `200` with the category ID. `renamed` contains `{id, name}` pairs, `added` contains names, and `removed` contains IDs. Send empty arrays for unused changes. |
+| `POST /categories/{id}/lifecycle` | `{revision, archived}` | `200` with the category ID. `archived` is a boolean. |
+| `POST /finance/reconcile` | `{operation}` with the original idempotency key | `200` with `{status: "recorded", id}` or `{status: "closed"}` in the data envelope. |
+
+Every listed route requires a verified bearer and completed setup. Missing
+or unowned record IDs return `404 RECORD_NOT_FOUND`. Invalid fields or
+relationships return `422 VALIDATION_FAILED`, including transaction fields
+inside `transaction`. Stale revisions return `409 STALE_RECORD`. The client
+must reload authoritative state and let the user review their draft before
+writing against a new revision. Version values are opaque, lowercase 64-digit
+hex strings. They are scoped to one record and purpose. A transaction revision
+includes the saved fields and update time. The deletion revision also includes
+planned occurrence context. Each `planned` entry contains `id`, `type`
+(`BILL` or `INCOME`), template `name`, occurrence `month`, and
+`paymentSource` (`GENERATED`, `LINKED`, or null for a legacy occurrence with
+no source). Associated transactions retain their financial type. Deleting the
+transaction clears the occurrence through the existing cascade, leaving the
+plan template and receipts intact.
+
+Category revisions include the name, type, archive state and all subcategory
+IDs, names and update times. A category change can atomically rename or exchange
+names, add subcategories, and remove existing ones. Removing a subcategory
+clears the assignment on existing transactions and plans through the existing
+foreign key. Retained subcategory IDs and historical category relationships
+are preserved. Scope and normalized uniqueness are checked under the write lock.
+
+The reconciliation operations are `transaction.update`, `transaction.delete`,
+`category.create`, `category.update`, and `category.lifecycle`. Creation
+keeps `transaction.create` and its original reconciliation endpoint. New
+writes hash the fixed operation's normalized values and include its target ID
+and expected revision where applicable. Money is hashed as two-decimal text,
+optional text is normalized, and category patch collections have deterministic
+ordering. A patch retains the submitted spelling of names being edited in its
+identity so the exact legacy spelling can remain unchanged. A replay returns
+the original result across later edits, archive
+changes or deletion. A changed payload or closed key returns
+`409 IDEMPOTENCY_CONFLICT`. A reconciliation transaction sees a committed
+operation or seals the original key against delayed submission. The receipt's
+historical `transactionId` column stores the result ID within each operation
+namespace and has no financial-record foreign key. Transaction creation always
+retains its original transaction ID. Account-lifetime retention and existing
+receipt storage require no schema change.
+
+After an unknown outcome the native app blocks replacement, permits only an
+explicit same-input retry while it has that request in memory, and offers
+reconciliation. New updates and classification operations persist only the
+operation and UUID with the existing secure device-only credential. Losing
+setup clears the in-memory request while retaining the marker. Completed writes
+invalidate account-scoped financial queries and revalidate affected web
+workspaces. Finance mutations share an account lock across web, native,
+import, starter classifications and planned occurrence writes. The existing
+bounded mobile transaction executor owns bearer/setup rechecks, record changes
+and receipt commits.
 
 ## Ordering and database limits
 

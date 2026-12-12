@@ -23,7 +23,8 @@ const runCase: RunCase = async (name, work, timeoutMs = 20_000) => {
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error &&
       typeof error.code === "string" && /^[0-9][A-Z0-9]{4}$/.test(error.code) ? " (SQLSTATE " + error.code + ")" : "";
-    throw new Error("Fixture case failed: " + name + code);
+    const location = error instanceof Error ? /[/\\]tests[/\\]postgres[/\\]([a-z-]+\.ts:\d+)/.exec(error.stack ?? "")?.[1] : undefined;
+    throw new Error("Fixture case failed: " + name + code + (location ? " [" + location + "]" : ""));
   } finally {
     clearTimeout(timeout);
     levels.forEach((level, index) => { console[level] = saved[index]; });
@@ -33,9 +34,9 @@ const runCase: RunCase = async (name, work, timeoutMs = 20_000) => {
 async function main() {
   const [mode, stageValue] = process.argv.slice(2);
   const stage = stageValue as FixtureStage;
-  if (process.argv.length !== 4 || !fixtureStages.includes(stage) || !["migrate", "mobile", "web"].includes(mode) ||
-    (mode === "mobile" && stage === "web") || (mode === "web" && stage !== "web")) {
-    return abort("Expected migrate fresh|upgrade|web, mobile fresh|upgrade, or web web");
+  if (process.argv.length !== 4 || !fixtureStages.includes(stage) || !["migrate", "mobile", "web", "phase-b"].includes(mode) ||
+    (["mobile", "phase-b"].includes(mode) && stage === "web") || (mode === "web" && stage !== "web")) {
+    return abort("Expected migrate fresh|upgrade|web, mobile fresh|upgrade, phase-b fresh|upgrade, or web web");
   }
   const target = loadFixtureTarget(stage);
   const bridge = new URL("./bridges.ts", import.meta.url).href;
@@ -70,6 +71,9 @@ async function main() {
         const { mobileCases } = await import("./mobile-cases");
         await executorCases(target, runCase);
         await mobileCases(target, runCase);
+      } else if (mode === "phase-b") {
+        const { phaseBCases } = await import("./phase-b-cases");
+        await phaseBCases(target, runCase);
       } else {
         const { webCases } = await import("./web-cases");
         await webCases(target, runCase);

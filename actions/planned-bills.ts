@@ -14,6 +14,7 @@ import {
 
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { lockWebFinanceWrites } from "@/lib/server/web-finance-store";
 import { getGeneratedTransactionMetadata } from "@/lib/planned-items";
 import {
   linkExistingTransactionToPlannedBillSchema,
@@ -340,61 +341,62 @@ export async function markPlannedBillPaid(
     );
   }
 
-  const plannedBill = await db.plannedBill.findFirst({
-    where: {
-      id: parsed.data.plannedBillId,
-      userId,
-    },
-    include: {
-      category: {
-        select: {
-          id: true,
-          userId: true,
-          type: true,
-        },
-      },
-      subcategory: {
-        select: {
-          id: true,
-        },
-      },
-      occurrences: {
-        where: {
-          month: parsed.data.month,
-        },
-        select: {
-          id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
-        },
-        take: 1,
-      },
-    },
-  });
-
-  if (!plannedBill) {
-    return actionError("Planned bill not found.");
-  }
-
-  if (
-    plannedBill.category.userId !== userId ||
-    plannedBill.category.type !== TransactionType.EXPENSE
-  ) {
-    return actionError("Planned bills must use an expense category.");
-  }
-
-  const existingOccurrence = plannedBill.occurrences[0];
-
-  if (
-    existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("This planned bill is already marked paid for the selected month.");
-  }
-
   try {
-    await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedBill = await tx.plannedBill.findFirst({
+        where: {
+          id: parsed.data.plannedBillId,
+          userId,
+        },
+        include: {
+          category: {
+            select: {
+              id: true,
+              userId: true,
+              type: true,
+            },
+          },
+          subcategory: {
+            select: {
+              id: true,
+            },
+          },
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
+        },
+      });
+
+      if (!plannedBill) {
+        return actionError("Planned bill not found.");
+      }
+
+      if (
+        plannedBill.category.userId !== userId ||
+        plannedBill.category.type !== TransactionType.EXPENSE
+      ) {
+        return actionError("Planned bills must use an expense category.");
+      }
+
+      const existingOccurrence = plannedBill.occurrences[0];
+
+      if (
+        existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("This planned bill is already marked paid for the selected month.");
+      }
+
       const createdTransaction = await tx.transaction.create({
         data: {
           userId,
@@ -421,7 +423,7 @@ export async function markPlannedBillPaid(
             paymentSource: PlannedBillOccurrencePaymentSource.GENERATED,
           },
         });
-        return;
+        return actionSuccess();
       }
 
       await tx.plannedBillOccurrence.create({
@@ -435,7 +437,9 @@ export async function markPlannedBillPaid(
           paymentSource: PlannedBillOccurrencePaymentSource.GENERATED,
         },
       });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not mark planned bill as paid. Please try again.");
   }
@@ -457,63 +461,68 @@ export async function skipPlannedBillForMonth(
     );
   }
 
-  const plannedBill = await db.plannedBill.findFirst({
-    where: {
-      id: parsed.data.plannedBillId,
-      userId,
-    },
-    select: {
-      id: true,
-      occurrences: {
+  try {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedBill = await tx.plannedBill.findFirst({
         where: {
-          month: parsed.data.month,
+          id: parsed.data.plannedBillId,
+          userId,
         },
         select: {
           id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
         },
-        take: 1,
-      },
-    },
-  });
+      });
 
-  if (!plannedBill) {
-    return actionError("Planned bill not found.");
-  }
+      if (!plannedBill) {
+        return actionError("Planned bill not found.");
+      }
 
-  const existingOccurrence = plannedBill.occurrences[0];
+      const existingOccurrence = plannedBill.occurrences[0];
 
-  if (
-    existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("Undo the paid occurrence before skipping this bill.");
-  }
+      if (
+        existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("Undo the paid occurrence before skipping this bill.");
+      }
 
-  try {
-    await db.plannedBillOccurrence.upsert({
-      where: {
-        plannedBillId_month: {
+      await tx.plannedBillOccurrence.upsert({
+        where: {
+          plannedBillId_month: {
+            plannedBillId: plannedBill.id,
+            month: parsed.data.month,
+          },
+        },
+        create: {
+          userId,
           plannedBillId: plannedBill.id,
           month: parsed.data.month,
+          status: PlannedBillOccurrenceStatus.SKIPPED,
+          paymentSource: null,
         },
-      },
-      create: {
-        userId,
-        plannedBillId: plannedBill.id,
-        month: parsed.data.month,
-        status: PlannedBillOccurrenceStatus.SKIPPED,
-        paymentSource: null,
-      },
-      update: {
-        status: PlannedBillOccurrenceStatus.SKIPPED,
-        transactionId: null,
-        paidAtLocalDate: null,
-        paymentSource: null,
-      },
+        update: {
+          status: PlannedBillOccurrenceStatus.SKIPPED,
+          transactionId: null,
+          paidAtLocalDate: null,
+          paymentSource: null,
+        },
+      });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not skip planned bill. Please try again.");
   }
@@ -535,25 +544,26 @@ export async function undoPlannedBillOccurrence(
     );
   }
 
-  const occurrence = await db.plannedBillOccurrence.findFirst({
-    where: {
-      userId,
-      plannedBillId: parsed.data.plannedBillId,
-      month: parsed.data.month,
-    },
-    select: {
-      id: true,
-      transactionId: true,
-      paymentSource: true,
-    },
-  });
-
-  if (!occurrence) {
-    return actionError("Planned bill occurrence not found.");
-  }
-
   try {
-    await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const occurrence = await tx.plannedBillOccurrence.findFirst({
+        where: {
+          userId,
+          plannedBillId: parsed.data.plannedBillId,
+          month: parsed.data.month,
+        },
+        select: {
+          id: true,
+          transactionId: true,
+          paymentSource: true,
+        },
+      });
+
+      if (!occurrence) {
+        return actionError("Planned bill occurrence not found.");
+      }
+
       if (occurrence.transactionId) {
         if (occurrence.paymentSource === PlannedBillOccurrencePaymentSource.LINKED) {
           await tx.plannedBillOccurrence.deleteMany({
@@ -562,7 +572,7 @@ export async function undoPlannedBillOccurrence(
               userId,
             },
           });
-          return;
+          return actionSuccess();
         }
 
         await tx.transaction.deleteMany({
@@ -571,7 +581,7 @@ export async function undoPlannedBillOccurrence(
             userId,
           },
         });
-        return;
+        return actionSuccess();
       }
 
       await tx.plannedBillOccurrence.deleteMany({
@@ -580,7 +590,9 @@ export async function undoPlannedBillOccurrence(
           userId,
         },
       });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not undo planned bill status. Please try again.");
   }
@@ -602,98 +614,103 @@ export async function linkExistingTransactionToPlannedBill(
     );
   }
 
-  const plannedBill = await db.plannedBill.findFirst({
-    where: {
-      id: parsed.data.plannedBillId,
-      userId,
-    },
-    select: {
-      id: true,
-      occurrences: {
-        where: {
-          month: parsed.data.month,
-        },
-        select: {
-          id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
-        },
-        take: 1,
-      },
-    },
-  });
-
-  if (!plannedBill) {
-    return actionError("Planned bill not found.");
-  }
-
-  const transaction = await db.transaction.findFirst({
-    where: {
-      id: parsed.data.transactionId,
-      userId,
-    },
-    select: {
-      id: true,
-      type: true,
-      localDate: true,
-      plannedBillOccurrence: {
-        select: {
-          id: true,
-        },
-      },
-    },
-  });
-
-  if (!transaction) {
-    return actionError("Transaction not found.");
-  }
-
-  if (transaction.type !== TransactionType.EXPENSE) {
-    return actionError("Only expense transactions can be linked to planned bills.");
-  }
-
-  if (!transaction.localDate.startsWith(`${parsed.data.month}-`)) {
-    return actionError("Transaction must be inside the selected month.");
-  }
-
-  if (transaction.plannedBillOccurrence) {
-    return actionError("This transaction is already linked to a planned bill.");
-  }
-
-  const existingOccurrence = plannedBill.occurrences[0];
-
-  if (
-    existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("Undo the paid occurrence before linking another transaction.");
-  }
-
   try {
-    await db.plannedBillOccurrence.upsert({
-      where: {
-        plannedBillId_month: {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedBill = await tx.plannedBill.findFirst({
+        where: {
+          id: parsed.data.plannedBillId,
+          userId,
+        },
+        select: {
+          id: true,
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
+        },
+      });
+
+      if (!plannedBill) {
+        return actionError("Planned bill not found.");
+      }
+
+      const transaction = await tx.transaction.findFirst({
+        where: {
+          id: parsed.data.transactionId,
+          userId,
+        },
+        select: {
+          id: true,
+          type: true,
+          localDate: true,
+          plannedBillOccurrence: {
+            select: {
+              id: true,
+            },
+          },
+        },
+      });
+
+      if (!transaction) {
+        return actionError("Transaction not found.");
+      }
+
+      if (transaction.type !== TransactionType.EXPENSE) {
+        return actionError("Only expense transactions can be linked to planned bills.");
+      }
+
+      if (!transaction.localDate.startsWith(`${parsed.data.month}-`)) {
+        return actionError("Transaction must be inside the selected month.");
+      }
+
+      if (transaction.plannedBillOccurrence) {
+        return actionError("This transaction is already linked to a planned bill.");
+      }
+
+      const existingOccurrence = plannedBill.occurrences[0];
+
+      if (
+        existingOccurrence?.status === PlannedBillOccurrenceStatus.PAID &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("Undo the paid occurrence before linking another transaction.");
+      }
+
+      await tx.plannedBillOccurrence.upsert({
+        where: {
+          plannedBillId_month: {
+            plannedBillId: plannedBill.id,
+            month: parsed.data.month,
+          },
+        },
+        create: {
+          userId,
           plannedBillId: plannedBill.id,
           month: parsed.data.month,
+          status: PlannedBillOccurrenceStatus.PAID,
+          transactionId: transaction.id,
+          paidAtLocalDate: transaction.localDate,
+          paymentSource: PlannedBillOccurrencePaymentSource.LINKED,
         },
-      },
-      create: {
-        userId,
-        plannedBillId: plannedBill.id,
-        month: parsed.data.month,
-        status: PlannedBillOccurrenceStatus.PAID,
-        transactionId: transaction.id,
-        paidAtLocalDate: transaction.localDate,
-        paymentSource: PlannedBillOccurrencePaymentSource.LINKED,
-      },
-      update: {
-        status: PlannedBillOccurrenceStatus.PAID,
-        transactionId: transaction.id,
-        paidAtLocalDate: transaction.localDate,
-        paymentSource: PlannedBillOccurrencePaymentSource.LINKED,
-      },
+        update: {
+          status: PlannedBillOccurrenceStatus.PAID,
+          transactionId: transaction.id,
+          paidAtLocalDate: transaction.localDate,
+          paymentSource: PlannedBillOccurrencePaymentSource.LINKED,
+        },
+      });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not link transaction to planned bill. Please try again.");
   }

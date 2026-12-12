@@ -9,6 +9,7 @@ import {
 } from "@/lib/actions/result";
 import { normalizeImportedClassificationName } from "@/lib/categories/name-normalization";
 import { db } from "@/lib/db";
+import { lockWebFinanceWrites } from "@/lib/server/web-finance-store";
 import { buildImportPreview, createImportPreviewToken, type ImportPreviewResult } from "@/lib/import";
 import {
   confirmImportSchema,
@@ -238,6 +239,7 @@ export async function confirmImportForUser(
 
   try {
     const result = await db.$transaction(async (transaction) => {
+      await lockWebFinanceWrites(transaction, userId);
       const categories = await transaction.category.findMany({
         where: { userId },
         select: {

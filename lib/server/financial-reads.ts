@@ -88,7 +88,7 @@ export function readTransactions(
       }),
     },
     select: {
-      id: true, type: true, amount: true, localDate: true, createdAt: true,
+      id: true, type: true, amount: true, localDate: true, createdAt: true, updatedAt: true,
       categoryId: true, subcategoryId: true, source: true, note: true,
       category: { select: categoryRef },
       subcategory: { select: subcategoryRef },

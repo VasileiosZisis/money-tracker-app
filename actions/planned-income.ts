@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/result";
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { lockWebFinanceWrites } from "@/lib/server/web-finance-store";
 import { getGeneratedTransactionMetadata } from "@/lib/planned-items";
 import {
   linkExistingTransactionToPlannedIncomeSchema,
@@ -342,56 +343,57 @@ export async function markPlannedIncomeReceived(
     );
   }
 
-  const plannedIncome = await db.plannedIncome.findFirst({
-    where: {
-      id: parsed.data.plannedIncomeId,
-      userId,
-    },
-    include: {
-      category: {
-        select: {
-          id: true,
-          userId: true,
-          type: true,
-        },
-      },
-      occurrences: {
-        where: {
-          month: parsed.data.month,
-        },
-        select: {
-          id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
-        },
-        take: 1,
-      },
-    },
-  });
-
-  if (!plannedIncome) {
-    return actionError("Planned income not found.");
-  }
-
-  if (
-    plannedIncome.category.userId !== userId ||
-    plannedIncome.category.type !== TransactionType.INCOME
-  ) {
-    return actionError("Planned income must use an income category.");
-  }
-
-  const existingOccurrence = plannedIncome.occurrences[0];
-
-  if (
-    existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("This planned income is already marked received for the selected month.");
-  }
-
   try {
-    await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedIncome = await tx.plannedIncome.findFirst({
+        where: {
+          id: parsed.data.plannedIncomeId,
+          userId,
+        },
+        include: {
+          category: {
+            select: {
+              id: true,
+              userId: true,
+              type: true,
+            },
+          },
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
+        },
+      });
+
+      if (!plannedIncome) {
+        return actionError("Planned income not found.");
+      }
+
+      if (
+        plannedIncome.category.userId !== userId ||
+        plannedIncome.category.type !== TransactionType.INCOME
+      ) {
+        return actionError("Planned income must use an income category.");
+      }
+
+      const existingOccurrence = plannedIncome.occurrences[0];
+
+      if (
+        existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("This planned income is already marked received for the selected month.");
+      }
+
       const createdTransaction = await tx.transaction.create({
         data: {
           userId,
@@ -418,7 +420,7 @@ export async function markPlannedIncomeReceived(
             paymentSource: PlannedIncomeOccurrencePaymentSource.GENERATED,
           },
         });
-        return;
+        return actionSuccess();
       }
 
       await tx.plannedIncomeOccurrence.create({
@@ -432,7 +434,9 @@ export async function markPlannedIncomeReceived(
           paymentSource: PlannedIncomeOccurrencePaymentSource.GENERATED,
         },
       });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not mark planned income as received. Please try again.");
   }
@@ -454,63 +458,68 @@ export async function skipPlannedIncomeForMonth(
     );
   }
 
-  const plannedIncome = await db.plannedIncome.findFirst({
-    where: {
-      id: parsed.data.plannedIncomeId,
-      userId,
-    },
-    select: {
-      id: true,
-      occurrences: {
+  try {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedIncome = await tx.plannedIncome.findFirst({
         where: {
-          month: parsed.data.month,
+          id: parsed.data.plannedIncomeId,
+          userId,
         },
         select: {
           id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
         },
-        take: 1,
-      },
-    },
-  });
+      });
 
-  if (!plannedIncome) {
-    return actionError("Planned income not found.");
-  }
+      if (!plannedIncome) {
+        return actionError("Planned income not found.");
+      }
 
-  const existingOccurrence = plannedIncome.occurrences[0];
+      const existingOccurrence = plannedIncome.occurrences[0];
 
-  if (
-    existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("Undo the received occurrence before skipping this income.");
-  }
+      if (
+        existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("Undo the received occurrence before skipping this income.");
+      }
 
-  try {
-    await db.plannedIncomeOccurrence.upsert({
-      where: {
-        plannedIncomeId_month: {
+      await tx.plannedIncomeOccurrence.upsert({
+        where: {
+          plannedIncomeId_month: {
+            plannedIncomeId: plannedIncome.id,
+            month: parsed.data.month,
+          },
+        },
+        create: {
+          userId,
           plannedIncomeId: plannedIncome.id,
           month: parsed.data.month,
+          status: PlannedIncomeOccurrenceStatus.SKIPPED,
+          paymentSource: null,
         },
-      },
-      create: {
-        userId,
-        plannedIncomeId: plannedIncome.id,
-        month: parsed.data.month,
-        status: PlannedIncomeOccurrenceStatus.SKIPPED,
-        paymentSource: null,
-      },
-      update: {
-        status: PlannedIncomeOccurrenceStatus.SKIPPED,
-        transactionId: null,
-        receivedAtLocalDate: null,
-        paymentSource: null,
-      },
+        update: {
+          status: PlannedIncomeOccurrenceStatus.SKIPPED,
+          transactionId: null,
+          receivedAtLocalDate: null,
+          paymentSource: null,
+        },
+      });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not skip planned income. Please try again.");
   }
@@ -532,25 +541,26 @@ export async function undoPlannedIncomeOccurrence(
     );
   }
 
-  const occurrence = await db.plannedIncomeOccurrence.findFirst({
-    where: {
-      userId,
-      plannedIncomeId: parsed.data.plannedIncomeId,
-      month: parsed.data.month,
-    },
-    select: {
-      id: true,
-      transactionId: true,
-      paymentSource: true,
-    },
-  });
-
-  if (!occurrence) {
-    return actionError("Planned income occurrence not found.");
-  }
-
   try {
-    await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const occurrence = await tx.plannedIncomeOccurrence.findFirst({
+        where: {
+          userId,
+          plannedIncomeId: parsed.data.plannedIncomeId,
+          month: parsed.data.month,
+        },
+        select: {
+          id: true,
+          transactionId: true,
+          paymentSource: true,
+        },
+      });
+
+      if (!occurrence) {
+        return actionError("Planned income occurrence not found.");
+      }
+
       if (occurrence.transactionId) {
         if (occurrence.paymentSource === PlannedIncomeOccurrencePaymentSource.LINKED) {
           await tx.plannedIncomeOccurrence.deleteMany({
@@ -559,7 +569,7 @@ export async function undoPlannedIncomeOccurrence(
               userId,
             },
           });
-          return;
+          return actionSuccess();
         }
 
         await tx.transaction.deleteMany({
@@ -568,7 +578,7 @@ export async function undoPlannedIncomeOccurrence(
             userId,
           },
         });
-        return;
+        return actionSuccess();
       }
 
       await tx.plannedIncomeOccurrence.deleteMany({
@@ -577,7 +587,9 @@ export async function undoPlannedIncomeOccurrence(
           userId,
         },
       });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not undo planned income status. Please try again.");
   }
@@ -599,98 +611,103 @@ export async function linkExistingTransactionToPlannedIncome(
     );
   }
 
-  const plannedIncome = await db.plannedIncome.findFirst({
-    where: {
-      id: parsed.data.plannedIncomeId,
-      userId,
-    },
-    select: {
-      id: true,
-      occurrences: {
-        where: {
-          month: parsed.data.month,
-        },
-        select: {
-          id: true,
-          status: true,
-          transactionId: true,
-          paymentSource: true,
-        },
-        take: 1,
-      },
-    },
-  });
-
-  if (!plannedIncome) {
-    return actionError("Planned income not found.");
-  }
-
-  const transaction = await db.transaction.findFirst({
-    where: {
-      id: parsed.data.transactionId,
-      userId,
-    },
-    select: {
-      id: true,
-      type: true,
-      localDate: true,
-      plannedIncomeOccurrence: {
-        select: {
-          id: true,
-        },
-      },
-    },
-  });
-
-  if (!transaction) {
-    return actionError("Transaction not found.");
-  }
-
-  if (transaction.type !== TransactionType.INCOME) {
-    return actionError("Only income transactions can be linked to planned income.");
-  }
-
-  if (!transaction.localDate.startsWith(`${parsed.data.month}-`)) {
-    return actionError("Transaction must be inside the selected month.");
-  }
-
-  if (transaction.plannedIncomeOccurrence) {
-    return actionError("This transaction is already linked to planned income.");
-  }
-
-  const existingOccurrence = plannedIncome.occurrences[0];
-
-  if (
-    existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
-    existingOccurrence.transactionId
-  ) {
-    return actionError("Undo the received occurrence before linking another transaction.");
-  }
-
   try {
-    await db.plannedIncomeOccurrence.upsert({
-      where: {
-        plannedIncomeId_month: {
+    const result = await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const plannedIncome = await tx.plannedIncome.findFirst({
+        where: {
+          id: parsed.data.plannedIncomeId,
+          userId,
+        },
+        select: {
+          id: true,
+          occurrences: {
+            where: {
+              month: parsed.data.month,
+            },
+            select: {
+              id: true,
+              status: true,
+              transactionId: true,
+              paymentSource: true,
+            },
+            take: 1,
+          },
+        },
+      });
+
+      if (!plannedIncome) {
+        return actionError("Planned income not found.");
+      }
+
+      const transaction = await tx.transaction.findFirst({
+        where: {
+          id: parsed.data.transactionId,
+          userId,
+        },
+        select: {
+          id: true,
+          type: true,
+          localDate: true,
+          plannedIncomeOccurrence: {
+            select: {
+              id: true,
+            },
+          },
+        },
+      });
+
+      if (!transaction) {
+        return actionError("Transaction not found.");
+      }
+
+      if (transaction.type !== TransactionType.INCOME) {
+        return actionError("Only income transactions can be linked to planned income.");
+      }
+
+      if (!transaction.localDate.startsWith(`${parsed.data.month}-`)) {
+        return actionError("Transaction must be inside the selected month.");
+      }
+
+      if (transaction.plannedIncomeOccurrence) {
+        return actionError("This transaction is already linked to planned income.");
+      }
+
+      const existingOccurrence = plannedIncome.occurrences[0];
+
+      if (
+        existingOccurrence?.status === PlannedIncomeOccurrenceStatus.RECEIVED &&
+        existingOccurrence.transactionId
+      ) {
+        return actionError("Undo the received occurrence before linking another transaction.");
+      }
+
+      await tx.plannedIncomeOccurrence.upsert({
+        where: {
+          plannedIncomeId_month: {
+            plannedIncomeId: plannedIncome.id,
+            month: parsed.data.month,
+          },
+        },
+        create: {
+          userId,
           plannedIncomeId: plannedIncome.id,
           month: parsed.data.month,
+          status: PlannedIncomeOccurrenceStatus.RECEIVED,
+          transactionId: transaction.id,
+          receivedAtLocalDate: transaction.localDate,
+          paymentSource: PlannedIncomeOccurrencePaymentSource.LINKED,
         },
-      },
-      create: {
-        userId,
-        plannedIncomeId: plannedIncome.id,
-        month: parsed.data.month,
-        status: PlannedIncomeOccurrenceStatus.RECEIVED,
-        transactionId: transaction.id,
-        receivedAtLocalDate: transaction.localDate,
-        paymentSource: PlannedIncomeOccurrencePaymentSource.LINKED,
-      },
-      update: {
-        status: PlannedIncomeOccurrenceStatus.RECEIVED,
-        transactionId: transaction.id,
-        receivedAtLocalDate: transaction.localDate,
-        paymentSource: PlannedIncomeOccurrencePaymentSource.LINKED,
-      },
+        update: {
+          status: PlannedIncomeOccurrenceStatus.RECEIVED,
+          transactionId: transaction.id,
+          receivedAtLocalDate: transaction.localDate,
+          paymentSource: PlannedIncomeOccurrencePaymentSource.LINKED,
+        },
+      });
+      return actionSuccess();
     });
+    if (!result.ok) return result;
   } catch {
     return getMutationError("Could not link transaction to planned income. Please try again.");
   }

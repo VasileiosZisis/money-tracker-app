@@ -2,6 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { categoryIdSchema } from "@/lib/validators/category";
 import { optionalSubcategoryIdSchema } from "@/lib/validators/subcategory";
 import { z } from "zod";
+import { isPostgresText } from "./postgres-text";
 
 const LOCAL_DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -72,7 +73,7 @@ export const mobileTransactionInputSchema = transactionInputSchema.extend({
     (value) => value.lte("999999999999.99"),
     "Amount must be at most 999999999999.99.",
   ),
-  source: z.string().nullable().optional().pipe(transactionSourceSchema),
-  note: z.string().nullable().optional().pipe(transactionNoteSchema),
+  source: z.string().refine(isPostgresText, "Source contains unsupported characters.").nullable().optional().pipe(transactionSourceSchema),
+  note: z.string().refine(isPostgresText, "Note contains unsupported characters.").nullable().optional().pipe(transactionNoteSchema),
   subcategoryId: z.string().nullable().optional().pipe(optionalSubcategoryIdSchema),
 }).strict();

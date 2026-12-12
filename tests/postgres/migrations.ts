@@ -5,7 +5,11 @@ import { connectFixture, type Actor } from "./fixture";
 import type { FixtureStage, FixtureTarget } from "./target";
 
 const migrationRoot = new URL("../../prisma/migrations/", import.meta.url);
-const mobileMigrations = ["20261126120000_add_mobile_session_foundation", "20261126130000_add_mobile_rate_limits"];
+const mobileMigrations = [
+  "20261126120000_add_mobile_session_foundation",
+  "20261126130000_add_mobile_rate_limits",
+  "20261203120000_add_mobile_write_receipts",
+];
 const finalWebMigration = "20260817120000_add_user_time_zone";
 const webTables = [
   "User", "Account", "Session", "VerificationToken", "Category", "Tag", "Transaction", "BalanceAdjustment",
@@ -13,6 +17,7 @@ const webTables = [
 ];
 const mobileTables = [
   "MobileAuthChallenge", "MobileSession", "MobileRefreshCredential", "MobileRateLimitBucket", "MobileRateLimitCapacity",
+  "MobileWriteReceipt",
 ];
 
 function readMigrationFiles(stage: FixtureStage) {
@@ -108,8 +113,9 @@ export async function verifyFixtureSchema(client: Actor, stage: FixtureStage) {
     "MobileSession_timestamps", "MobileRefreshCredential_digest_length", "MobileRefreshCredential_timestamps",
     "MobileRateLimitBucket_policy_count", "MobileRateLimitBucket_window", "MobileRateLimitBucket_key_length",
     "MobileRateLimitCapacity_singleton", "MobileRateLimitCapacity_count",
+    "MobileWriteReceipt_result_valid",
   ]) assert.ok(constraints.some((row) => row.conname === name && row.definition.startsWith("CHECK")));
-  for (const name of ["MobileSession_userId_fkey", "MobileRefreshCredential_sessionId_fkey"]) {
+  for (const name of ["MobileSession_userId_fkey", "MobileRefreshCredential_sessionId_fkey", "MobileWriteReceipt_userId_fkey"]) {
     assert.match(constraints.find((row) => row.conname === name)?.definition ?? "", /ON DELETE CASCADE/);
   }
   assert.deepEqual((await client.query('SELECT "id", "bucketCount" FROM "MobileRateLimitCapacity"')).rows,

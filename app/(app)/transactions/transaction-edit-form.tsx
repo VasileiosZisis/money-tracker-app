@@ -20,6 +20,7 @@ type TransactionEditFormProps = {
   defaultValues: TransactionFormDefaultValues;
   deleteAction: (formData: FormData) => Promise<void>;
   id: string;
+  revision: string;
   updateAction: (formData: FormData) => Promise<void>;
 };
 
@@ -40,6 +41,7 @@ export function TransactionEditForm({
   defaultValues,
   deleteAction,
   id,
+  revision,
   updateAction,
 }: TransactionEditFormProps) {
   const [hasChanges, setHasChanges] = React.useState(false);
@@ -63,6 +65,7 @@ export function TransactionEditForm({
       }}
     >
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="revision" value={revision} />
       <TransactionFormFields
         idPrefix={`edit-${id}`}
         categories={categories}

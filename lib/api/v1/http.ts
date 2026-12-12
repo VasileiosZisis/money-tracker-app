@@ -9,11 +9,13 @@ const errors = {
   GOOGLE_AUTH_FAILED: { status: 401, message: "Google authentication could not be completed." },
   WEB_ACCOUNT_REQUIRED: { status: 403, message: "Sign in on the web before using the mobile app." },
   SETUP_REQUIRED: { status: 403, message: "Complete account setup before opening financial data." },
+  RECORD_NOT_FOUND: { status: 404, message: "The record is unavailable." },
   METHOD_NOT_ALLOWED: { status: 405, message: "The request method is unsupported." },
   REQUEST_TOO_LARGE: { status: 413, message: "The request body is too large." },
   UNSUPPORTED_MEDIA_TYPE: { status: 415, message: "The request representation is unsupported." },
   VALIDATION_FAILED: { status: 422, message: "Check the highlighted fields." },
   IDEMPOTENCY_CONFLICT: { status: 409, message: "This submission key was already used for a different transaction." },
+  STALE_RECORD: { status: 409, message: "The record changed. Review the latest version before trying again." },
   RATE_LIMITED: { status: 429, message: "Too many requests." },
   INTERNAL_ERROR: { status: 500, message: "The request could not be completed." },
   TEMPORARILY_UNAVAILABLE: { status: 503, message: "The service is temporarily unavailable." },
@@ -40,7 +42,7 @@ export function apiNoContent(requestId: string): Response {
 export function apiError(requestId: string, code: ApiErrorCode, options?: {
   retryAfterSeconds?: number;
   bearerChallenge?: boolean;
-  allow?: "GET" | "POST" | "GET, POST";
+  allow?: "GET" | "POST" | "GET, POST" | "GET, PATCH" | "GET, PATCH, DELETE";
   fieldErrors?: Record<string, string[]>;
 }): Response {
   const { status, message } = errors[code];

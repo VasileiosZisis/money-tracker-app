@@ -124,6 +124,16 @@ the same account-and-key receipt scope. A committed receipt survives edits and
 deletions, and an explicitly closed key rejects late submissions. See the
 [mobile transaction contract](MOBILE_AUTH_API.md#transaction-creation-and-reconciliation).
 
+Phase B shares parameterized transaction and classification mutations between
+the web actions and versioned native handlers. An account-scoped advisory lock
+coordinates web and native edits, import, starter classification creation and
+planned occurrence writes. Record revisions are compared under that lock.
+Timestamp values in shared SQL reach revision hashing as canonical UTC text
+so the web and native database drivers produce the same revision. Transaction
+deletion uses a separate revision that includes any associated planned
+occurrences. Updates, deletion and classification writes reuse the existing
+bounded executor and durable receipt table. [Phase B API contracts](MOBILE_AUTH_API.md#phase-b-transaction-and-classification-records)
+
 Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required

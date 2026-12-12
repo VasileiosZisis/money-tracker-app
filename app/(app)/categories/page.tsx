@@ -157,7 +157,7 @@ export default async function CategoriesPage({
       deletedSubcategoryIds: formData
         .getAll("deletedSubcategoryIds")
         .map((value) => String(value)),
-    });
+    }, String(formData.get("revision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -183,7 +183,7 @@ export default async function CategoriesPage({
     "use server";
 
     const id = String(formData.get("id") ?? "");
-    const result = await archiveCategory(id);
+    const result = await archiveCategory(id, String(formData.get("revision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -209,7 +209,7 @@ export default async function CategoriesPage({
     "use server";
 
     const id = String(formData.get("id") ?? "");
-    const result = await unarchiveCategory(id);
+    const result = await unarchiveCategory(id, String(formData.get("revision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -345,10 +345,12 @@ export default async function CategoriesPage({
 
                           <InlineEditorPanel editorId={category.id}>
                             <CategoryEditForm
+                              key={category.revision}
                               category={{
                                 id: category.id,
                                 isArchived: category.isArchived,
                                 name: category.name,
+                                revision: category.revision,
                                 subcategories: category.subcategories.map(
                                   (subcategory) => ({
                                     id: subcategory.id,

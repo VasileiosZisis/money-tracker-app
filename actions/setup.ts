@@ -8,6 +8,8 @@ import {
   type ActionResult,
 } from "@/lib/actions/result";
 import { db } from "@/lib/db";
+import { buildClassificationNameLookupKey } from "@/lib/categories/name-normalization";
+import { lockWebFinanceWrites } from "@/lib/server/web-finance-store";
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { currencySchema, timeZoneSchema } from "@/lib/validators/setup";
 
@@ -74,13 +76,20 @@ export async function createDefaultCategories(): Promise<SetupActionResult> {
   const userId = await getUserIdOrThrow();
 
   try {
-    await db.category.createMany({
-      data: defaultCategories.map((category) => ({
-        userId,
-        name: category.name,
-        type: category.type,
-      })),
-      skipDuplicates: true,
+    await db.$transaction(async (tx) => {
+      await lockWebFinanceWrites(tx, userId);
+      const current = await tx.category.findMany({ where: { userId }, select: { name: true, type: true } });
+      const lookup = (category: { name: string; type: TransactionType }) =>
+        JSON.stringify([category.type, buildClassificationNameLookupKey(category.name)]);
+      const existing = new Set(current.map(lookup));
+      await tx.category.createMany({
+        data: defaultCategories.filter((category) => !existing.has(lookup(category))).map((category) => ({
+          userId,
+          name: category.name,
+          type: category.type,
+        })),
+        skipDuplicates: true,
+      });
     });
   } catch {
     return actionError("Could not create the default categories. Please try again.");

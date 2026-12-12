@@ -1,6 +1,5 @@
 "use server";
 
-import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 
 import {
@@ -12,10 +11,11 @@ import {
 } from "@/lib/actions/result";
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { getUserIdOrThrow } from "@/lib/auth/session";
-import { db } from "@/lib/db";
 import { readCategoryReferences, readTransactions } from "@/lib/server/financial-reads";
 import { revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
-import { transactionCreateValues, validateTransactionClassification } from "@/lib/server/transaction-create";
+import { deleteTransactionRecord, saveTransactionRecord, transactionRevision, type TransactionRecordResult } from "@/lib/server/transaction-records";
+import { requireWebFinanceAccount, WebFinanceSetupRequired, withWebFinanceStore } from "@/lib/server/web-finance-store";
+import { recordRevisionSchema } from "@/lib/validators/mobile-finance";
 import { transactionInputSchema, transactionTypeSchema } from "@/lib/validators/transaction";
 import { subcategoryIdSchema } from "@/lib/validators/subcategory";
 
@@ -29,17 +29,13 @@ const listTransactionsParamsSchema = z.object({
 const transactionIdSchema = z.string().trim().min(1, "Invalid transaction id.");
 
 type TransactionWriteResult = ActionResultWithData<{ id: string }>;
-type ValidatedSubcategoryResult =
-  | { subcategoryId: string | null }
-  | { error: string };
-
 export async function listTransactions(params: {
   month: string;
   type?: "INCOME" | "EXPENSE";
   categoryId?: string;
   subcategoryId?: string;
 }) {
-  const userId = await getUserIdOrThrow();
+  const { userId } = await requireWebFinanceAccount();
   const parsed = listTransactionsParamsSchema.parse(params);
   const transactions = await readTransactions(userId, parsed);
 
@@ -52,6 +48,7 @@ export async function listTransactions(params: {
     subcategoryId: transaction.subcategoryId,
     source: transaction.source,
     note: transaction.note,
+    revision: transactionRevision({ ...transaction, amount: transaction.amount.toFixed(2) }),
     category: {
       id: transaction.category.id,
       name: transaction.category.name,
@@ -63,74 +60,19 @@ export async function listTransactions(params: {
 }
 
 export async function getTransactionFormMeta() {
-  const userId = await getUserIdOrThrow();
-
-  const [categories, user] = await Promise.all([
-    readCategoryReferences(userId, { includeArchived: true }),
-    db.user.findUnique({
-      where: { id: userId },
-      select: {
-        currency: true,
-        timeZone: true,
-      },
-    }),
-  ]);
-
-  if (!user?.timeZone) {
-    throw new Error("Account time zone is not configured.");
-  }
-
-  const currentLocalDate = getLocalDateInTimeZone(user.timeZone);
+  const { userId, currency, timeZone } = await requireWebFinanceAccount();
+  const categories = await readCategoryReferences(userId, { includeArchived: true });
+  const currentLocalDate = getLocalDateInTimeZone(timeZone);
 
   return {
     categories,
-    currency: user.currency,
+    currency,
     currentLocalDate,
     currentMonth: currentLocalDate.slice(0, 7),
   };
 }
 
-async function readOwnedCategoryType(userId: string, categoryId: string) {
-  return (await db.category.findFirst({ where: { id: categoryId, userId }, select: { type: true } }))?.type;
-}
-
-async function getValidatedSubcategoryIdForUpdate(params: {
-  userId: string;
-  nextCategoryId: string;
-  nextSubcategoryId: string | undefined;
-  existingCategoryId: string;
-  existingSubcategoryId: string | null;
-}): Promise<ValidatedSubcategoryResult> {
-  if (!params.nextSubcategoryId) {
-    return { subcategoryId: null as string | null };
-  }
-
-  const subcategory = await db.subcategory.findFirst({
-    where: {
-      id: params.nextSubcategoryId,
-      categoryId: params.nextCategoryId,
-      category: {
-        userId: params.userId,
-      },
-    },
-    select: { id: true },
-  });
-
-  if (subcategory) {
-    return { subcategoryId: subcategory.id };
-  }
-
-  if (
-    params.existingSubcategoryId === params.nextSubcategoryId &&
-    params.existingCategoryId !== params.nextCategoryId
-  ) {
-    return { subcategoryId: null as string | null };
-  }
-
-  return { error: "Subcategory does not belong to the selected category." };
-}
-
-export async function createTransaction(input: {
+type TransactionFields = {
   type: "INCOME" | "EXPENSE";
   amount: string | number;
   localDate: string;
@@ -138,145 +80,61 @@ export async function createTransaction(input: {
   subcategoryId?: string;
   source?: string;
   note?: string;
-}): Promise<TransactionWriteResult> {
+};
+
+function errorForTransaction(result: Exclude<TransactionRecordResult, { status: "saved" }>) {
+  if (result.status === "invalid_classification") return result.error.message;
+  if (result.status === "stale") return "The transaction changed while you were editing it. Refresh and try again.";
+  return "Transaction not found.";
+}
+
+export async function createTransaction(input: TransactionFields): Promise<TransactionWriteResult> {
   const userId = await getUserIdOrThrow();
   const parsed = transactionInputSchema.safeParse(input);
-
-  if (!parsed.success) {
-    return actionError(parsed.error.issues[0]?.message ?? "Invalid transaction input.");
-  }
-
-  const values = transactionCreateValues(parsed.data);
-  const error = await validateTransactionClassification(
-    parsed.data,
-    () => readOwnedCategoryType(userId, values.categoryId),
-    async () => !!await db.subcategory.findFirst({
-      where: { id: parsed.data.subcategoryId, categoryId: values.categoryId, category: { userId } },
-      select: { id: true },
-    }),
-  );
-  if (error) return actionError(error.message);
-
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "Invalid transaction input.");
   try {
-    const created = await db.transaction.create({
-      data: { userId, ...values },
-      select: { id: true },
-    });
-
+    const result = await withWebFinanceStore(userId, (store) => saveTransactionRecord(store, userId, parsed.data, { legacyWeb: true }));
+    if (result.status !== "saved") return actionError(errorForTransaction(result));
     revalidateTransactionPaths();
-    return actionSuccessWithData(created);
-  } catch {
-    return actionError("Could not save transaction. Please try again.");
+    return actionSuccessWithData({ id: result.id });
+  } catch (error) {
+    return actionError(error instanceof WebFinanceSetupRequired ? error.message : "Could not save transaction. Please try again.");
   }
 }
 
-export async function updateTransaction(
-  id: string,
-  input: {
-    type: "INCOME" | "EXPENSE";
-    amount: string | number;
-    localDate: string;
-    categoryId: string;
-    subcategoryId?: string;
-    source?: string;
-    note?: string;
-  },
-): Promise<TransactionWriteResult> {
+export async function updateTransaction(id: string, input: TransactionFields, revision?: string): Promise<TransactionWriteResult> {
   const userId = await getUserIdOrThrow();
   const parsedId = transactionIdSchema.safeParse(id);
   const parsed = transactionInputSchema.safeParse(input);
-
-  if (!parsedId.success) {
-    return actionError(parsedId.error.issues[0]?.message ?? "Invalid transaction id.");
+  if (!parsedId.success) return actionError(parsedId.error.issues[0]?.message ?? "Invalid transaction id.");
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "Invalid transaction input.");
+  if (revision !== undefined && !recordRevisionSchema.safeParse(revision).success) {
+    return actionError(errorForTransaction({ status: "stale" }));
   }
-
-  if (!parsed.success) {
-    return actionError(parsed.error.issues[0]?.message ?? "Invalid transaction input.");
-  }
-
-  const existing = await db.transaction.findFirst({
-    where: {
-      id: parsedId.data,
-      userId,
-    },
-    select: {
-      id: true,
-      categoryId: true,
-      subcategoryId: true,
-    },
-  });
-
-  if (!existing) {
-    return actionError("Transaction not found.");
-  }
-
-  const categoryError = await validateTransactionClassification(
-    { ...parsed.data, subcategoryId: undefined },
-    () => readOwnedCategoryType(userId, parsed.data.categoryId),
-    async () => false,
-  );
-
-  if (categoryError) {
-    return actionError(categoryError.message);
-  }
-
-  const subcategoryResult = await getValidatedSubcategoryIdForUpdate({
-    userId,
-    nextCategoryId: parsed.data.categoryId,
-    nextSubcategoryId: parsed.data.subcategoryId,
-    existingCategoryId: existing.categoryId,
-    existingSubcategoryId: existing.subcategoryId,
-  });
-
-  if ("error" in subcategoryResult) {
-    return actionError(subcategoryResult.error);
-  }
-
   try {
-    const updated = await db.transaction.update({
-      where: { id: parsedId.data },
-      data: {
-        type: parsed.data.type,
-        amount: parsed.data.amount as Prisma.Decimal,
-        localDate: parsed.data.localDate,
-        categoryId: parsed.data.categoryId,
-        subcategoryId: subcategoryResult.subcategoryId,
-        source: parsed.data.source ?? null,
-        note: parsed.data.note ?? null,
-      },
-      select: { id: true },
-    });
-
-    revalidateTransactionPaths();
-    return actionSuccessWithData(updated);
-  } catch {
-    return actionError("Could not save transaction. Please try again.");
+    const result = await withWebFinanceStore(userId, (store) =>
+      saveTransactionRecord(store, userId, parsed.data, { id: parsedId.data, revision, legacyWeb: true }));
+    if (result.status !== "saved") return actionError(errorForTransaction(result));
+    revalidateTransactionPaths(true);
+    return actionSuccessWithData({ id: result.id });
+  } catch (error) {
+    return actionError(error instanceof WebFinanceSetupRequired ? error.message : "Could not save transaction. Please try again.");
   }
 }
 
-export async function deleteTransaction(id: string): Promise<ActionResult> {
+export async function deleteTransaction(id: string, revision?: string): Promise<ActionResult> {
   const userId = await getUserIdOrThrow();
   const parsedId = transactionIdSchema.safeParse(id);
-
-  if (!parsedId.success) {
-    return actionError(parsedId.error.issues[0]?.message ?? "Invalid transaction id.");
+  if (!parsedId.success) return actionError(parsedId.error.issues[0]?.message ?? "Invalid transaction id.");
+  if (revision !== undefined && !recordRevisionSchema.safeParse(revision).success) {
+    return actionError(errorForTransaction({ status: "stale" }));
   }
-
   try {
-    const deleted = await db.transaction.deleteMany({
-      where: {
-        id: parsedId.data,
-        userId,
-      },
-    });
-
-    if (deleted.count === 0) {
-      return actionError("Transaction not found.");
-    }
-
-    revalidateTransactionPaths();
+    const result = await withWebFinanceStore(userId, (store) => deleteTransactionRecord(store, userId, parsedId.data, revision));
+    if (result.status !== "saved") return actionError(errorForTransaction(result));
+    revalidateTransactionPaths(true);
     return actionSuccess();
-  } catch {
-    return actionError("Could not delete transaction. Please try again.");
+  } catch (error) {
+    return actionError(error instanceof WebFinanceSetupRequired ? error.message : "Could not delete transaction. Please try again.");
   }
 }

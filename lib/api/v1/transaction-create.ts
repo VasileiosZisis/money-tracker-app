@@ -12,7 +12,7 @@ import { requireMobileBearer } from "./mobile-bearer";
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 type Authorized = Extract<Awaited<ReturnType<typeof requireMobileBearer>>, { status: "authenticated" }>;
 
-async function transactionPost(
+export async function financeWriteRequest(
   request: Request,
   handle: (auth: Authorized, key: string, body: Record<string, unknown>) => Promise<Response>,
 ) {
@@ -34,7 +34,7 @@ async function transactionPost(
 }
 
 export function transactionsPost(request: Request) {
-  return transactionPost(request, async ({ requestId, identity, accessDigest }, key, body) => {
+  return financeWriteRequest(request, async ({ requestId, identity, accessDigest }, key, body) => {
     if (Object.keys(body).some((field) => !Object.hasOwn(mobileTransactionInputSchema.shape, field))) {
       return apiError(requestId, "INVALID_REQUEST");
     }
@@ -62,12 +62,15 @@ export function transactionsPost(request: Request) {
         return apiError(requestId, "UNAUTHENTICATED", { bearerChallenge: true });
       case "database_unavailable":
         return apiError(requestId, "TEMPORARILY_UNAVAILABLE");
+      case "missing":
+      case "stale":
+        return apiError(requestId, "INTERNAL_ERROR");
     }
   });
 }
 
 export function reconcileTransactionPost(request: Request) {
-  return transactionPost(request, async ({ requestId, identity, accessDigest }, key, body) => {
+  return financeWriteRequest(request, async ({ requestId, identity, accessDigest }, key, body) => {
     if (Object.keys(body).length) return apiError(requestId, "INVALID_REQUEST");
     const result = await reconcileMobileTransaction(identity, accessDigest, key);
     switch (result.status) {

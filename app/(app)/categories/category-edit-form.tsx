@@ -29,6 +29,7 @@ type CategoryEditFormProps = {
     id: string;
     isArchived: boolean;
     name: string;
+    revision: string;
     subcategories: EditableSubcategory[];
     type: CategoryType;
   };
@@ -125,6 +126,7 @@ export function CategoryEditForm({
       className="grid gap-4 border-t border-border/70 pt-4"
     >
       <input type="hidden" name="id" value={category.id} />
+      <input type="hidden" name="revision" value={category.revision} />
 
       {existingSubcategories.map((subcategory) => (
         <input
