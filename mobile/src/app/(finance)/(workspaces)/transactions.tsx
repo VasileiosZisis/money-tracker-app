@@ -183,7 +183,7 @@ export default function TransactionsScreen() {
               next={next !== month ? () => setSelectedMonth(next) : undefined} />
             <Segments options={types} label="Transaction type" value={filters.type === "INCOME" ? "Income" : filters.type === "EXPENSE" ? "Expense" : "All"}
               choose={(type) => setFilters({ type: type === "Income" ? "INCOME" : type === "Expense" ? "EXPENSE" : undefined })} />
-            <SelectorPair surface first={{ label: activeCategory?.name ?? "All categories",
+            <SelectorPair surface labelAlign="center" first={{ label: activeCategory?.name ?? "All categories",
               onPress: () => chooseFilter("categoryId"), disabled: !categories.data }}
               second={{ label: activeSubcategory?.name ?? "All subcategories",
                 onPress: () => chooseFilter("subcategoryId"), disabled: !categories.data }} />

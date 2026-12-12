@@ -1,20 +1,27 @@
 import { useState } from "react";
+import type { FinanceMutationOperation } from "@/auth/account-api";
 import { Action, Card, Copy } from "@/components/native-ui";
 import { useFinance } from "./finance-context";
 
-export function PendingMutationNotice() {
+export function PendingMutationNotice({ onRecorded }: {
+  onRecorded?: (operation: FinanceMutationOperation, id: string) => void;
+}) {
   const { scope } = useFinance();
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState<{ key: string; text: string }>();
   const pending = scope.pendingMutation;
+  if (pending && feedback && feedback.key !== pending.key) setFeedback(undefined);
+  const message = feedback && (!pending || feedback.key === pending.key) ? feedback.text : undefined;
   if (!scope.ready || (!pending && !message)) return null;
 
   async function reconcile() {
     if (!pending) return;
-    setMessage("");
+    setFeedback(undefined);
     try {
       const result = await scope.reconcileMutation(pending);
-      setMessage(result ? result.status === "recorded" ? "The previous change was recorded."
-        : "The previous change was not recorded. You can try again." : "Couldn’t verify the previous change. Try again.");
+      const text = result ? result.status === "recorded" ? "The previous change was recorded."
+        : "The previous change was not recorded. You can try again." : "Couldn’t verify the previous change. Try again.";
+      setFeedback({ key: pending.key, text });
+      if (result && result.status === "recorded") onRecorded?.(pending.operation, result.id);
     } catch {
       // The old scope is leaving the stack.
     }

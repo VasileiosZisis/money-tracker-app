@@ -3,7 +3,7 @@ import { uuid } from "expo";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useRef, useState, type ComponentRef } from "react";
 import { Alert, Keyboard, View, type ScrollView, type TextInput } from "react-native";
-import { AccountApiError, type CategoryDetail, type FinanceMutation, type TransactionType } from "@/auth/account-api";
+import { AccountApiError, type CategoryDetail, type FinanceMutation, type FinanceMutationOperation, type TransactionType } from "@/auth/account-api";
 import { Action, Card, Copy, DetailFrame, Feedback, Field, Segments } from "@/components/native-ui";
 import { useFinance } from "@/finance/finance-context";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
@@ -55,6 +55,8 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
   const [name, setName] = useState(record?.name ?? "");
   const [rows, setRows] = useState<SubcategoryDraft[]>(record?.subcategories ?? []);
   const [notice, setNotice] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [recordedCreation, setRecordedCreation] = useState(false);
   const [fieldError, setFieldError] = useState<{ field: string; message: string }>();
   const [leaving, setLeaving] = useState(false);
   const [conflicted, setConflicted] = useState(false);
@@ -95,19 +97,41 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
     requestAnimationFrame(() => (field === "name" ? nameInput.current : rowInputs.current.get(field))?.focus());
   }
 
+  function finishSave(message: string) {
+    setLeaving(true);
+    disablePrevention();
+    showExpenseNotice(message);
+    closeEditor();
+  }
+
+  function onRecorded(operation: FinanceMutationOperation, id: string) {
+    if (operation === "category.create" && !baseline) {
+      if (retrySave) finishSave("Category added.");
+      else setRecordedCreation(true);
+    } else if (id === baseline?.id) {
+      if (operation === "category.update" && retrySave) {
+        finishSave("Category updated.");
+      } else if (operation === "category.lifecycle" && retryLifecycle && !dirty) {
+        finishSave(baseline.isArchived ? "Category restored." : "Category archived.");
+      } else if (operation === "category.update" || operation === "category.lifecycle") {
+        setLatest(undefined);
+        setConflicted(true);
+        setNotice("Review the current category before applying more changes.");
+      }
+    }
+  }
+
   async function save(change: FinanceMutation, success: string) {
-    if (submitting.current || conflicted || (pending && !scope.canRetryMutation(change))) return;
+    if (submitting.current || conflicted || recordedCreation || (pending && !scope.canRetryMutation(change))) return;
     submitting.current = true;
     Keyboard.dismiss();
     setNotice("");
+    setUnconfirmed(false);
     setFieldError(undefined);
     try {
       const result = await scope.saveMutation(change, () => uuid.v4());
       if (result.status === "saved") {
-        setLeaving(true);
-        disablePrevention();
-        showExpenseNotice(success);
-        closeEditor();
+        finishSave(success);
       } else if (result.status === "rejected") {
         if (result.error.code === "STALE_RECORD") {
           setConflicted(true);
@@ -128,7 +152,7 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
             (result.error.status === 413 ? "Save fewer subcategory changes at once." : "The change wasn’t saved. Try again."));
         }
       } else if (result.status === "uncertain" || result.status === "reconcile") {
-        setNotice("We couldn’t verify the change. Retry the exact submission or verify the interrupted change.");
+        setUnconfirmed(true);
       } else if (result.status === "storage" || result.status === "unavailable") {
         setNotice(result.status === "storage" ? "Secure storage is unavailable. Try again." : "Reconnect and try again.");
       }
@@ -151,7 +175,7 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
     }
     const execute = () => { void save(command, baseline ? "Category updated." : "Category added."); };
     if (command.operation === "category.update" && command.removed.length) {
-      Alert.alert("Remove subcategory assignments?",
+      Alert.alert("Remove subcategories?",
         "Transactions and planned templates remain in their parent category. The removed subcategory assignments will be cleared.", [
           { text: "Cancel", style: "cancel" }, { text: "Save changes", style: "destructive", onPress: execute },
         ]);
@@ -193,9 +217,16 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
 
   return <DetailFrame title={baseline ? "Edit category" : "Add category"} close={close} closeLabel="Close" contentRef={contentRef}
     footer={<Action kind="primary" label={scope.savingWrite ? "Saving…" : retrySave ? "Retry save" : baseline ? "Save changes" : "Save category"}
-      disabled={!dirty || scope.savingWrite || conflicted || (pending && !retrySave)} onPress={saveDetails} />}>
-    <PendingMutationNotice />
+      disabled={!dirty || scope.savingWrite || conflicted || recordedCreation || (pending && !retrySave)} onPress={saveDetails} />}>
+    <PendingMutationNotice onRecorded={onRecorded} />
     {!!notice && <Copy tone="destructive" accessibilityLiveRegion="polite">{notice}</Copy>}
+    {pending && unconfirmed && <Copy tone="destructive" accessibilityLiveRegion="polite">
+      We couldn’t verify the change. Retry the exact submission or verify the interrupted change.
+    </Copy>}
+    {recordedCreation && <Card title="Previous category added">
+      <Copy>Review Categories before saving this draft as a separate category.</Copy>
+      <Action label="Continue with a separate category" onPress={() => setRecordedCreation(false)} />
+    </Card>}
     {conflicted && <Card title="Review category changes">
       <Action label={loadingLatest ? "Loading latest version…" : "Load latest version"} disabled={loadingLatest} onPress={() => void reviewLatest()} />
       {latest && <>

@@ -104,7 +104,7 @@ export function transactionDelete(request: Request, context: Params) {
     if (!ownedRecordIdSchema.safeParse(id).success || !parsed.success) return apiError(requestId, "INVALID_REQUEST");
     const { revision } = parsed.data;
     const result = await runMobileFinanceWrite(identity, accessDigest, "transaction.delete", key, [id, revision],
-      (tx) => deleteTransactionRecord(tx, identity.userId, id, revision, true));
+      (tx) => deleteTransactionRecord(tx, identity.userId, id, revision));
     return writeResponse(requestId, result, "transaction.delete");
   });
 }

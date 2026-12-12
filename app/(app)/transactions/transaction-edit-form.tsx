@@ -19,6 +19,7 @@ type TransactionEditFormProps = {
   currency: string;
   defaultValues: TransactionFormDefaultValues;
   deleteAction: (formData: FormData) => Promise<void>;
+  deletionRevision: string;
   id: string;
   revision: string;
   updateAction: (formData: FormData) => Promise<void>;
@@ -40,6 +41,7 @@ export function TransactionEditForm({
   currency,
   defaultValues,
   deleteAction,
+  deletionRevision,
   id,
   revision,
   updateAction,
@@ -66,6 +68,7 @@ export function TransactionEditForm({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="revision" value={revision} />
+      <input type="hidden" name="deletionRevision" value={deletionRevision} />
       <TransactionFormFields
         idPrefix={`edit-${id}`}
         categories={categories}

@@ -67,7 +67,7 @@ export function Transactions() {
     </Card>}
     <Card>
       <Segments options={types} value={filters.type} choose={(value) => filter("type", value)} label="Transaction type" />
-      <SelectorPair first={{ label: categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category",
+      <SelectorPair labelAlign="center" first={{ label: categoryChoices.find(({ id }) => id === filters.category)?.label ?? "Choose category",
         onPress: () => picker.open({
           title: "Filter by category", options: categoryChoices, selected: filters.category, choose: (id) => filter("category", id),
         }) }} second={{ label: subcategoryChoices.find(({ id }) => id === filters.subcategory)?.label ?? "Choose subcategory",

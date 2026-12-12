@@ -14,6 +14,7 @@ export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { scope, account, showExpenseNotice } = useFinance();
   const [notice, setNotice] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const submitting = useRef(false);
   const allowClose = usePreventRemove(deleting);
@@ -43,6 +44,7 @@ export default function TransactionDetailScreen() {
     submitting.current = true;
     setDeleting(true);
     setNotice("");
+    setUnconfirmed(false);
     try {
       const result = await scope.saveMutation(command, () => uuid.v4());
       if (result.status === "saved") {
@@ -54,7 +56,7 @@ export default function TransactionDetailScreen() {
         setNotice("The transaction changed. Review the current details before deleting.");
         void query.refetch();
       } else if (result.status === "uncertain" || result.status === "reconcile") {
-        setNotice("We couldn’t verify the deletion. Retry the same deletion or verify the interrupted change.");
+        setUnconfirmed(true);
       } else {
         setNotice("The transaction couldn’t be deleted. Try again.");
       }
@@ -74,6 +76,9 @@ export default function TransactionDetailScreen() {
     {!scope.ready ? <FinancialSessionMessage /> : <>
       <PendingMutationNotice />
       {!!notice && <Copy accessibilityLiveRegion="polite">{notice}</Copy>}
+      {pending && unconfirmed && <Copy accessibilityLiveRegion="polite">
+        We couldn’t verify the deletion. Retry the same deletion or verify the interrupted change.
+      </Copy>}
       {unavailable ? <Feedback text="This transaction is no longer available." />
         : query.isPending ? <Feedback text="Loading transaction…" busy />
         : query.isError ? <Feedback text="Couldn’t load transaction details." retry={() => void query.refetch()} /> : null}

@@ -67,7 +67,7 @@ export function CategoryEditor({ id, active }: { id?: string; active: boolean })
     }
     const persist = () => { setData((state) => saveClassification(state, entry)); close(); };
     if (children.some((item) => item.removed && original?.children.some((child) => child.id === item.id))) {
-      confirm("Remove subcategory assignments?", "Existing transactions and planned items keep their category and lose the removed subcategory assignment. All staged changes save together.", "Save changes", persist, true);
+      confirm("Remove subcategories?", "Existing transactions and planned items keep their category and lose the removed subcategory assignment. All staged changes save together.", "Save changes", persist, true);
     } else persist();
   }
 

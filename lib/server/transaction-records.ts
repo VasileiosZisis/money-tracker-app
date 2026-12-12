@@ -1,7 +1,10 @@
 import "server-only";
 
+import { db } from "@/lib/db";
 import type { TransactionInput } from "@/lib/validators/transaction";
 import { financialRecordId, recordRevision, type FinanceStore } from "./finance-mutation-store";
+import { webTransactionListStatement } from "./finance-mutation-statements";
+import { transactionMonthDates, type TransactionFilters } from "./financial-reads";
 import { transactionCreateValues, validateTransactionClassification, type TransactionClassificationError } from "./transaction-create";
 
 type PaymentSource = "GENERATED" | "LINKED" | null;
@@ -35,7 +38,7 @@ export type TransactionRecordResult =
   | { status: "missing" | "stale" }
   | { status: "invalid_classification"; error: TransactionClassificationError };
 
-export function transactionRevision(row: Pick<RecordRow,
+function transactionRevision(row: Pick<RecordRow,
   "id" | "updatedAt" | "type" | "amount" | "localDate" | "categoryId" | "subcategoryId" | "source" | "note">) {
   return recordRevision([
     row.id, new Date(row.updatedAt).toISOString(), row.type, row.amount, row.localDate,
@@ -62,6 +65,13 @@ export async function readOwnedTransactionDetail(store: FinanceStore, userId: st
     lock ? "lockOwnedTransactionDetail" : "readOwnedTransactionDetail", [userId, id],
   );
   return row ? transactionDetail(row) : undefined;
+}
+
+export async function readWebTransactionList(userId: string, filters: TransactionFilters) {
+  const { gte, lt, lte } = transactionMonthDates(filters.month);
+  const rows = await db.$queryRawUnsafe<RecordRow[]>(webTransactionListStatement,
+    userId, gte, lt ?? null, lte ?? null, filters.type ?? null, filters.categoryId ?? null, filters.subcategoryId ?? null);
+  return rows.map(transactionDetail);
 }
 
 export function normalizedTransactionValues(input: TransactionInput) {
@@ -109,11 +119,11 @@ export async function saveTransactionRecord(
 }
 
 export async function deleteTransactionRecord(
-  store: FinanceStore, userId: string, id: string, revision?: string, includePlannedContext = false,
+  store: FinanceStore, userId: string, id: string, deletionRevision: string,
 ): Promise<TransactionRecordResult> {
   const existing = await readOwnedTransactionDetail(store, userId, id, true);
   if (!existing) return { status: "missing" };
-  if (revision && (includePlannedContext ? existing.deletionRevision : existing.revision) !== revision) return { status: "stale" };
+  if (existing.deletionRevision !== deletionRevision) return { status: "stale" };
   if ((await store.query("deleteOwnedTransaction", [id, userId])).rowCount !== 1) {
     throw new Error("Unexpected transaction delete count");
   }

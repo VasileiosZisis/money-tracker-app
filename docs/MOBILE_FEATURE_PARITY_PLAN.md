@@ -103,8 +103,28 @@ The disposable PostgreSQL fixture verified the native handlers and web actions
 against the same records, including exact Decimal totals, revision conflicts,
 planned occurrence deletion, archived history and committed or rolled-back
 write recovery. Android emulator evidence used the actual native screens and
-isolated bearer transport with a seeded fictional session. Physical Android
-review and the accepted platform release gates remain pending.
+isolated bearer transport with a seeded fictional session.
+
+The first physical Android review at `d52036645094417283412ba5bd5747ac26c0b7ad`
+recorded eight satisfactory areas: expense and income, concurrent edits,
+interrupted save, transaction deletion, category management, subcategories,
+contextual category management (B-R01), and overall native experience. History
+and filters and Transaction editing remain open for the final owner review.
+The owner approved centered classification filter labels in Transactions
+(B-R07). The approved alignment is recorded in the native design specification.
+The accepted platform release gates remain in effect.
+
+The final review candidate uses a shared web/native deletion revision that
+covers associated planned occurrences (B-R02). The guarded PostgreSQL
+regressions cover rejected stale deletion, cross-account isolation and
+committed or rolled-back deletion, category edit, archive and restore with
+exact-key replay, conflicting input, reconciliation and closed keys (B-R03).
+The compact removal confirmation reads **Remove subcategories?** and explains
+the effect on existing records (B-R04). The [isolated history seed](../tests/postgres/phase-b-owner-review.sql)
+adds 80 current-month and 40 previous-month fictional transactions with
+paginated classification matches (B-R05). The web Transactions list shows
+available Subcategory, Source and Note (B-R06). Final physical retesting of
+History and filters and Transaction editing and formal acceptance are pending.
 
 **Accept when** same-account Android and web agree after add, edit and delete,
 history can still filter archived entries, category changes preserve existing

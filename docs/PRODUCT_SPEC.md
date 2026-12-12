@@ -257,11 +257,16 @@ Transaction-page interaction rules:
 - Type limits the available categories, and category limits the available
   subcategories.
 - A collapsed transaction exposes a `View/Edit` action; deletion remains
-  available inside the expanded editor.
+  available inside the expanded editor. The category remains the primary label.
+  The secondary line shows the available subcategory, Source and Note in that
+  order, and wraps when needed.
 - Transaction editors open immediately in local client state, with only one
   editor open at a time and shallow URL synchronization for deep links.
 - The expanded editor disables Save changes until at least one submitted field
   differs from the stored transaction.
+- Deletion rejects a stale editor when the transaction or its associated
+  planned occurrence context has changed. A current deletion still restores
+  an associated planned occurrence to unhandled and retains its template.
 
 All transaction operations are scoped to the authenticated user.
 

@@ -119,7 +119,7 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
         const totals = await readMonthlyActuals(user, month);
         assert.deepEqual([totals.income, totals.expense, totals.net].map((total) => total.toFixed(2)),
           ["0.01", "999999999999.99", "-999999999999.98"]);
-        type History = { items: { id: string; category: { isArchived: boolean } }[]; nextCursor: string | null };
+        type History = { items: { id: string; source: string | null; category: { isArchived: boolean } }[]; nextCursor: string | null };
         const history = (query: URLSearchParams, token?: string) =>
           call(() => reads.transactionsGet(request(`transactions?${query}`, "GET", undefined, undefined, token)));
         const pageQuery = new URLSearchParams({ month, limit: "1" });
@@ -144,18 +144,22 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
         const getTransaction = (id: string, token?: string) =>
           call(() => api.readFinanceRecord("transaction")(request(`transactions/${id}`, "GET", undefined, undefined, token), params(id)));
         type Detail = {
-          revision: string; deletionRevision: string; amount: string;
+          revision: string; deletionRevision: string; amount: string; source: string | null;
           planned: { id: string; name: string; paymentSource: "GENERATED" | "LINKED" }[];
         };
         const nativeBefore = await data<Detail>(await getTransaction(created.id), 200);
         assert.equal(nativeBefore.revision, webRows.find((row) => row.id === created.id)?.revision);
+        assert.equal(webRows.find((row) => row.id === created.id)?.source, expense.source);
         assert.equal((await getTransaction(created.id, foreign.token)).status, 404);
         const successfulWebEdit = await transactions.updateTransaction(created.id, {
-          ...expense, subcategoryId: rail.id, note: "Edited through web",
+          ...expense, subcategoryId: rail.id, note: "Edited through web", source: "Fictional web edit",
         }, nativeBefore.revision);
         assert.ok(successfulWebEdit.ok);
         const afterWebEdit = await data<Detail & { note: string }>(await getTransaction(created.id), 200);
         assert.equal(afterWebEdit.note, "Edited through web");
+        assert.equal(afterWebEdit.source, "Fictional web edit");
+        const afterWebHistory = await data<History>(await history(new URLSearchParams({ month })), 200);
+        assert.equal(afterWebHistory.items.find(({ id }) => id === created.id)?.source, "Fictional web edit");
         assert.notEqual(afterWebEdit.revision, nativeBefore.revision);
         const nativeEdit = () => call(() => api.transactionEdit(request(`transactions/${created.id}`, "PATCH", {
           revision: afterWebEdit.revision, transaction: { ...expense, amount: "20.05", localDate: "2026-04-01" },
@@ -174,11 +178,26 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
           data: { userId: user, categoryId: expenseCategory.id, subcategoryId: rail.id, dueDayOfMonth: 10, amount: "20.00", name: "Fictional recurring bill" },
         });
         const linkedBefore = await data<Detail>(await getTransaction(created.id), 200);
+        const openWebEditor = (await transactions.listTransactions({ month: "2026-04", categoryId: expenseCategory.id }))
+          .find(({ id }) => id === created.id);
+        assert.ok(openWebEditor);
+        assert.equal(openWebEditor.deletionRevision, linkedBefore.deletionRevision);
         assert.ok((await planned.linkExistingTransactionToPlannedBill({ plannedBillId: bill.id, month: "2026-04", transactionId: created.id })).ok);
         const linked = await data<Detail>(await getTransaction(created.id), 200);
         assert.equal(linked.planned[0]?.name, bill.name);
         assert.equal(linked.planned[0]?.paymentSource, "LINKED");
         assert.notEqual(linked.deletionRevision, linkedBefore.deletionRevision);
+        assert.equal(linked.revision, openWebEditor.revision);
+        const staleWebDelete = await transactions.deleteTransaction(created.id, openWebEditor.deletionRevision);
+        assert.equal(staleWebDelete.ok, false);
+        assert.match(staleWebDelete.error, /changed/);
+        assert.equal(await prisma.plannedBillOccurrence.count({ where: { plannedBillId: bill.id, transactionId: created.id } }), 1);
+        bindWebFixture(prisma, other);
+        assert.deepEqual(await transactions.listTransactions({ month: "2026-04", categoryId: expenseCategory.id }), []);
+        const foreignWebDelete = await transactions.deleteTransaction(created.id, linked.deletionRevision);
+        assert.equal(foreignWebDelete.ok, false);
+        assert.match(foreignWebDelete.error, /not found/);
+        bindWebFixture(prisma, user);
         assert.equal((await call(() => api.transactionEdit(request(`transactions/${created.id}`, "PATCH", {
           revision: linked.revision, transaction: { ...expense, type: "INCOME", categoryId: incomeCategory.id,
             subcategoryId: null, localDate: "2026-04-01" },
@@ -211,8 +230,17 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
         const archivedTransaction = await data<Detail>(await getTransaction(webCreatedId), 200);
         assert.equal(archivedTransaction.amount, "7.20");
         assert.equal((await call(() => api.transactionEdit(request(`transactions/${webCreatedId}`, "PATCH", {
-          revision: archivedTransaction.revision, transaction: { ...expense, amount: "7.22", note: "Edited while archived" },
+          revision: archivedTransaction.revision, transaction: { ...expense, amount: "7.22", note: "Edited while archived",
+            source: "Fictional native edit" },
         }, randomUUID()), params(webCreatedId)))).status, 200);
+        const nativeEditedRow = (await transactions.listTransactions({ month })).find(({ id }) => id === webCreatedId);
+        assert.ok(nativeEditedRow);
+        assert.equal(nativeEditedRow.source, "Fictional native edit");
+        assert.ok((await transactions.updateTransaction(webCreatedId, {
+          ...expense, amount: "7.22", subcategoryId: rail.id, source: "", note: "Edited while archived",
+        }, nativeEditedRow.revision)).ok);
+        assert.equal((await data<Detail>(await getTransaction(webCreatedId), 200)).source, null);
+        assert.equal((await transactions.listTransactions({ month })).find(({ id }) => id === webCreatedId)?.source, null);
 
         assert.equal((await lifecycle(false, archived.revision)).status, 200);
         const restored = await data<typeof category>(await categoryGet(category.id), 200);
@@ -236,8 +264,12 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
           generatedDetail.revision);
         assert.ok(!changeGeneratedType.ok);
         assert.match(changeGeneratedType.error, /associated with a planned occurrence/);
-        assert.equal((await call(() => api.transactionDelete(request(`transactions/${generated.transactionId}`, "DELETE",
-          { revision: generatedDetail.deletionRevision }, randomUUID()), params(generated.transactionId!)))).status, 200);
+        const generatedWebEditor = (await transactions.listTransactions({ month, type: "INCOME" }))
+          .find(({ id }) => id === generated.transactionId);
+        assert.ok(generatedWebEditor);
+        assert.equal(generatedWebEditor.deletionRevision, generatedDetail.deletionRevision);
+        assert.equal((await transactions.deleteTransaction(generated.transactionId, generatedDetail.revision)).ok, false);
+        assert.equal((await transactions.deleteTransaction(generated.transactionId, generatedWebEditor.deletionRevision)).ok, true);
         assert.equal(await prisma.plannedIncomeOccurrence.count({ where: { plannedIncomeId: template.id } }), 0);
         assert.ok(await prisma.plannedIncome.findUnique({ where: { id: template.id } }));
 
@@ -249,8 +281,8 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
 
         const categoryByKey = (name: string, key: string, executor = owned) => call(() => api.categoryCreate(
           request("categories", "POST", { name, type: "INCOME" }, key)), executor);
-        const reconcile = (key: string, token?: string) => call(() => api.financeReconcile(
-          request("finance/reconcile", "POST", { operation: "category.create" }, key, token)));
+        const reconcile = (key: string, token?: string, operation = "category.create") => call(() => api.financeReconcile(
+          request("finance/reconcile", "POST", { operation }, key, token)));
         let committedReceipt = false;
         const afterCommit = await ownedPool(fixture, {
           async query(sql, _pid, forward) {
@@ -283,6 +315,71 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
         assert.deepEqual(await data(await reconcile(closedKey), 200), { status: "closed" });
         assert.equal((await categoryByKey("Rolled back fictional category", closedKey)).status, 409);
         assert.equal(await prisma.category.count({ where: { userId: user, name: "Rolled back fictional category" } }), 0);
+
+        async function recoverWrite<T extends object, State>(scenario: {
+          operation: string;
+          id: string;
+          input: T;
+          conflicting: T;
+          submit: (input: T, key: string, executor?: typeof owned) => Promise<Response>;
+          read: () => Promise<State>;
+          before: State;
+          after: State;
+        }) {
+          const { submit, input, conflicting, read, operation, id, before, after } = scenario;
+          const rejectedKey = randomUUID();
+          assert.equal((await submit(input, rejectedKey, beforeCommit)).status, 503);
+          assert.deepEqual(await read(), before);
+          assert.deepEqual(await data(await reconcile(rejectedKey, own.token, operation), 200), { status: "closed" });
+          assert.equal((await submit(input, rejectedKey)).status, 409);
+          assert.equal((await submit(conflicting, rejectedKey)).status, 409);
+          assert.deepEqual(await read(), before);
+
+          const recordedKey = randomUUID();
+          assert.equal((await submit(input, recordedKey, afterCommit)).status, 503);
+          assert.deepEqual(await read(), after);
+          assert.deepEqual(await data(await reconcile(recordedKey, own.token, operation), 200), { status: "recorded", id });
+          assert.deepEqual(await data(await submit(input, recordedKey), 200), { id });
+          assert.equal((await submit(conflicting, recordedKey)).status, 409);
+          assert.deepEqual(await read(), after);
+        }
+
+        const recoverCategory = await data<typeof category>(await categoryGet(lostResult.id), 200);
+        const recoveredNames = async () => {
+          const { subcategories } = await data<typeof category>(await categoryGet(recoverCategory.id), 200);
+          return subcategories.map(({ name }) => name);
+        };
+        const categoryPath = `categories/${recoverCategory.id}`;
+        const categoryInput = { revision: recoverCategory.revision, renamed: [], added: ["Fictional recovery"], removed: [] };
+        await recoverWrite({
+          operation: "category.update", id: recoverCategory.id, input: categoryInput,
+          conflicting: { ...categoryInput, added: ["Conflicting edit"] },
+          submit: (input, key, executor) => call(() => api.categoryEdit(
+            request(categoryPath, "PATCH", input, key), params(recoverCategory.id)), executor),
+          read: recoveredNames, before: [], after: ["Fictional recovery"],
+        });
+
+        type CategoryStatus = { revision: string; isArchived: boolean };
+        const getCategoryStatus = async () => data<CategoryStatus>(await categoryGet(recoverCategory.id), 200);
+        for (const archived of [true, false]) {
+          const lifecycleInput = { revision: (await getCategoryStatus()).revision, archived };
+          await recoverWrite({
+            operation: "category.lifecycle", id: recoverCategory.id, input: lifecycleInput,
+            conflicting: { ...lifecycleInput, archived: !archived },
+            submit: (input, key, executor) => call(() => api.categoryLifecycle(
+              request(categoryPath + "/lifecycle", "POST", input, key), params(recoverCategory.id)), executor),
+            read: async () => (await getCategoryStatus()).isArchived, before: !archived, after: archived,
+          });
+        }
+
+        const toDelete = await data<Detail>(await getTransaction(webCreatedId), 200);
+        await recoverWrite({
+          operation: "transaction.delete", id: webCreatedId, input: { revision: toDelete.deletionRevision },
+          conflicting: { revision: toDelete.revision },
+          submit: (input, key, executor) => call(() => api.transactionDelete(
+            request(`transactions/${webCreatedId}`, "DELETE", input, key), params(webCreatedId)), executor),
+          read: () => prisma.transaction.count({ where: { userId: user, id: webCreatedId } }), before: 1, after: 0,
+        });
         await fixture.clean(new Set([...owned.pids, ...afterCommit.pids, ...beforeCommit.pids]));
 
         await fixture.observer.query('UPDATE "MobileSession" SET "accessExpiresAt" = "createdAt" + interval \'1 second\' WHERE "id" = $1',

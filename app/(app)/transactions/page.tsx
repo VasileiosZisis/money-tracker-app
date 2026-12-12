@@ -247,7 +247,7 @@ export default async function TransactionsPage({
   async function deleteTransactionAction(formData: FormData) {
     "use server";
 
-    const result = await deleteTransaction(String(formData.get("id") ?? ""), String(formData.get("revision") ?? ""));
+    const result = await deleteTransaction(String(formData.get("id") ?? ""), String(formData.get("deletionRevision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -338,11 +338,14 @@ export default async function TransactionsPage({
                     (!category.isArchived ||
                       category.id === transaction.categoryId),
                 );
-                const note = transaction.note?.trim() ?? "";
+                const secondary = [transaction.subcategory?.name, transaction.source, transaction.note]
+                  .map((value) => value?.trim())
+                  .filter(Boolean)
+                  .join(" / ");
 
                 return (
                   <FinancialListItem key={transaction.id}>
-                      <FinancialRow heading="h3" archived={transaction.category.isArchived} type={transaction.type} category={transaction.category.name} secondary={[transaction.subcategory?.name, note].filter(Boolean).join(' / ')} dateLabel={formatLocalDate(transaction.localDate)} amount={formatter.format(Number(transaction.amount))} />
+                      <FinancialRow heading="h3" archived={transaction.category.isArchived} type={transaction.type} category={transaction.category.name} secondary={secondary} dateLabel={formatLocalDate(transaction.localDate)} amount={formatter.format(Number(transaction.amount))} />
 
                       <div className="flex flex-wrap gap-2">
                           <InlineEditorLink
@@ -370,6 +373,7 @@ export default async function TransactionsPage({
                           key={transaction.revision}
                           id={transaction.id}
                           revision={transaction.revision}
+                          deletionRevision={transaction.deletionRevision}
                           categories={editCategoryOptions}
                           currency={meta.currency}
                           defaultValues={{

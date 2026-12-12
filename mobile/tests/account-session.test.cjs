@@ -241,6 +241,38 @@ test("interrupted Phase B writes retain the original in-memory request and recon
   assert.equal(restarted.saved(), tokens("b").refreshToken);
 });
 
+test("after restart, interrupted deletion and classification writes must be verified before replacement", async (t) => {
+  const revision = "a".repeat(64);
+  const cases = [
+    { operation: "transaction.delete", id: "fixture-transaction", revision },
+    { operation: "category.update", id: "fixture-category", revision, renamed: [], added: ["Review"], removed: [] },
+    { operation: "category.lifecycle", id: "fixture-category", revision, archived: true },
+    { operation: "category.lifecycle", id: "fixture-category", revision, archived: false },
+  ];
+  for (const original of cases) {
+    for (const status of ["recorded", "closed"]) {
+      await t.test(`${original.operation} ${original.archived ?? ""} ${status}`, async (t) => {
+        const marker = { key: expenseKey, operation: original.operation };
+        const f = await fixture(t, { refreshToken: tokens("a").refreshToken, pendingMutation: marker });
+        const outcome = status === "recorded" ? { status, id: original.id } : { status };
+        f.api.reconcileMutation = t.mock.fn(async () => outcome);
+        f.api.mutation = t.mock.fn(async () => assert.fail("Unresolved draft must never reach the mutation endpoint"));
+        await f.session.start();
+        const scope = f.session.getFinancialScope();
+        assert.deepEqual(scope.pendingMutation, marker);
+        assert.equal(scope.canRetryMutation(original), false);
+        assert.deepEqual(await scope.saveMutation(original, () => assert.fail("Must not reserve a replacement key")),
+          { status: "reconcile" });
+        assert.deepEqual(await scope.reconcileMutation(marker), outcome);
+        assert.deepEqual(f.api.reconcileMutation.mock.calls[0].arguments.slice(0, 2), [marker.operation, marker.key]);
+        assert.equal(f.api.mutation.mock.callCount(), 0);
+        assert.equal(f.session.getFinancialScope().pendingMutation, null);
+        assert.equal(f.saved(), tokens("b").refreshToken);
+      });
+    }
+  }
+});
+
 test("losing completed setup releases the uncertain draft while retaining reconciliation identity", async (t) => {
   const f = await fixture(t);
   const marker = { key: expenseKey, operation: "category.create" };

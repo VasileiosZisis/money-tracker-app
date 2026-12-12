@@ -65,10 +65,10 @@ export function Card({ title, children, inset, trailing, compact }: PropsWithChi
   </View>;
 }
 
-export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel }: {
+export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign }: {
   label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow"; disabled?: boolean;
   selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string;
-  icon?: IconName; fieldLabel?: string;
+  icon?: IconName; fieldLabel?: string; labelAlign?: "left" | "center";
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
@@ -92,7 +92,7 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
     {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
     {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
     {kind !== "icon" && <Copy variant="label" tone={tone}
-      style={{ textAlign: row ? "left" : "center", flex: row ? 1 : undefined, flexShrink: 1, minWidth: 0 }}>{label}</Copy>}
+      style={{ textAlign: labelAlign ?? (row ? "left" : "center"), flex: row ? 1 : undefined, flexShrink: 1, minWidth: 0 }}>{label}</Copy>}
     {kind === "selector" && <View style={styles.selectorChevron}>
       <NativeIcon name="down" color={palette.mutedForeground} size={16} />
     </View>}
@@ -124,7 +124,9 @@ function useControlLabelWidths(labels: readonly string[]) {
   };
 }
 
-export function SelectorPair({ first, second, surface }: { first: Selector; second: Selector; surface?: boolean }) {
+export function SelectorPair({ first, second, surface, labelAlign }: {
+  first: Selector; second: Selector; surface?: boolean; labelAlign?: "left" | "center";
+}) {
   const { palette } = useAppearance();
   const { fontScale, width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
@@ -135,7 +137,7 @@ export function SelectorPair({ first, second, surface }: { first: Selector; seco
     {[first, second].map((selector, index) => <View key={index}
       style={[widths && { flexBasis: widths[index], flexGrow: 1, minWidth: 0 },
         surface && { backgroundColor: palette.surface, borderRadius: tokens.radius.control }]}>
-      <Action kind="selector" {...selector} />
+      <Action kind="selector" labelAlign={labelAlign} {...selector} />
     </View>)}
     {labels.probe}
   </View>;

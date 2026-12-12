@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
 
 import {
   actionError,
@@ -11,9 +12,9 @@ import {
 } from "@/lib/actions/result";
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { getUserIdOrThrow } from "@/lib/auth/session";
-import { readCategoryReferences, readTransactions } from "@/lib/server/financial-reads";
+import { readCategoryReferences } from "@/lib/server/financial-reads";
 import { revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
-import { deleteTransactionRecord, saveTransactionRecord, transactionRevision, type TransactionRecordResult } from "@/lib/server/transaction-records";
+import { deleteTransactionRecord, readWebTransactionList, saveTransactionRecord, type TransactionRecordResult } from "@/lib/server/transaction-records";
 import { requireWebFinanceAccount, WebFinanceSetupRequired, withWebFinanceStore } from "@/lib/server/web-finance-store";
 import { recordRevisionSchema } from "@/lib/validators/mobile-finance";
 import { transactionInputSchema, transactionTypeSchema } from "@/lib/validators/transaction";
@@ -37,24 +38,20 @@ export async function listTransactions(params: {
 }) {
   const { userId } = await requireWebFinanceAccount();
   const parsed = listTransactionsParamsSchema.parse(params);
-  const transactions = await readTransactions(userId, parsed);
+  const transactions = await readWebTransactionList(userId, parsed);
 
   return transactions.map((transaction) => ({
     id: transaction.id,
     type: transaction.type,
-    amount: transaction.amount.toString(),
+    amount: new Prisma.Decimal(transaction.amount).toString(),
     localDate: transaction.localDate,
-    categoryId: transaction.categoryId,
-    subcategoryId: transaction.subcategoryId,
+    categoryId: transaction.category.id,
+    subcategoryId: transaction.subcategory?.id ?? null,
     source: transaction.source,
     note: transaction.note,
-    revision: transactionRevision({ ...transaction, amount: transaction.amount.toFixed(2) }),
-    category: {
-      id: transaction.category.id,
-      name: transaction.category.name,
-      type: transaction.category.type,
-      isArchived: transaction.category.isArchived,
-    },
+    revision: transaction.revision,
+    deletionRevision: transaction.deletionRevision,
+    category: transaction.category,
     subcategory: transaction.subcategory,
   }));
 }
@@ -122,15 +119,16 @@ export async function updateTransaction(id: string, input: TransactionFields, re
   }
 }
 
-export async function deleteTransaction(id: string, revision?: string): Promise<ActionResult> {
+export async function deleteTransaction(id: string, deletionRevision: string): Promise<ActionResult> {
   const userId = await getUserIdOrThrow();
   const parsedId = transactionIdSchema.safeParse(id);
   if (!parsedId.success) return actionError(parsedId.error.issues[0]?.message ?? "Invalid transaction id.");
-  if (revision !== undefined && !recordRevisionSchema.safeParse(revision).success) {
+  if (!recordRevisionSchema.safeParse(deletionRevision).success) {
     return actionError(errorForTransaction({ status: "stale" }));
   }
   try {
-    const result = await withWebFinanceStore(userId, (store) => deleteTransactionRecord(store, userId, parsedId.data, revision));
+    const result = await withWebFinanceStore(userId, (store) =>
+      deleteTransactionRecord(store, userId, parsedId.data, deletionRevision));
     if (result.status !== "saved") return actionError(errorForTransaction(result));
     revalidateTransactionPaths(true);
     return actionSuccess();

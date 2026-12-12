@@ -19,7 +19,15 @@ const transactionDetails = `
   LEFT JOIN "PlannedBill" b ON b."id" = bill."plannedBillId" AND b."userId" = t."userId"
   LEFT JOIN "PlannedIncomeOccurrence" income ON income."transactionId" = t."id" AND income."userId" = t."userId"
   LEFT JOIN "PlannedIncome" i ON i."id" = income."plannedIncomeId" AND i."userId" = t."userId"
-  WHERE t."userId" = $1 AND t."id" = $2`;
+  WHERE t."userId" = $1`;
+const ownedTransactionDetail = `${transactionDetails} AND t."id" = $2`;
+
+export const webTransactionListStatement = `${transactionDetails}
+  AND t."localDate" >= $2 AND (t."localDate" < $3::text OR t."localDate" <= $4::text)
+  AND ($5::"TransactionType" IS NULL OR t."type" = $5)
+  AND ($6::text IS NULL OR t."categoryId" = $6)
+  AND ($7::text IS NULL OR t."tagId" = $7)
+  ORDER BY t."localDate" DESC, t."createdAt" DESC`;
 
 // Only fixed statements enter either transport. Each caller supplies separate parameters.
 export const financeMutationStatements = {
@@ -33,8 +41,8 @@ export const financeMutationStatements = {
     SELECT t."id" FROM "Tag" t JOIN "Category" c ON t."categoryId" = c."id"
     WHERE c."userId" = $1 AND c."id" = $2 AND t."id" = $3 FOR SHARE OF t
   `],
-  readOwnedTransactionDetail: ["SELECT", transactionDetails],
-  lockOwnedTransactionDetail: ["SELECT", `${transactionDetails} FOR UPDATE OF t`],
+  readOwnedTransactionDetail: ["SELECT", ownedTransactionDetail],
+  lockOwnedTransactionDetail: ["SELECT", `${ownedTransactionDetail} FOR UPDATE OF t`],
   insertFinancialTransaction: ["INSERT", `
     INSERT INTO "Transaction" ("id", "userId", "type", "amount", "localDate", "categoryId", "tagId", "source", "note", "createdAt", "updatedAt")
     VALUES ($1, $2, $3::"TransactionType", $4::numeric, $5, $6, $7, $8, $9, ${now}, ${now})
