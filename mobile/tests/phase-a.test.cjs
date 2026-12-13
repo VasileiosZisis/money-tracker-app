@@ -7,7 +7,7 @@ const { trackHeader, visibleHeader } = require("../src/components/scroll-directi
 const { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } = require("../src/components/amount-layout.ts");
 const { segmentsStack, selectorPairWidths } = require("../src/components/control-layout.ts");
 const { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } = require("../src/components/shell-geometry.ts");
-const { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } = require("../src/design-preview/chart-geometry.ts");
+const { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } = require("../src/components/chart-geometry.ts");
 const { accountCalendar } = require("../src/finance/calendar-context.ts");
 const { createPreferencePersistence } = require("../src/theme/preference-persistence.ts");
 const { currentMonth, records } = require("../src/design-preview/fixtures.ts");
@@ -18,7 +18,7 @@ const {
 } = require("../src/design-preview/preview-model.ts");
 const { checkSampleMapping, previewSampleRows, suggested } = require("../src/design-preview/sample-import.ts");
 const { normalizeClassificationName } = require("../../lib/categories/name-normalization.ts");
-const { createExpenseRecovery, emptyExpense } = require("../src/finance/expense-draft.ts");
+const { createExpenseRecovery, emptyExpense, matchesHistoryView } = require("../src/finance/expense-draft.ts");
 
 test("scroll chrome ignores jitter and short content, and reveals before returning to the top", () => {
   let state = trackHeader(visibleHeader, 15, 400);
@@ -271,6 +271,11 @@ test("saving outside a retained historical or filtered view gives a correspondin
   assert.match(fixtureSaveNotice(row, { month: "2026-11", filters: cleanFilters }), /different month/);
   assert.match(fixtureSaveNotice(row, { month: currentMonth, filters: { ...cleanFilters, type: "Income" } }), /outside the current filters/);
   assert.equal(fixtureSaveNotice(row, { month: currentMonth, filters: cleanFilters }), "Fictional transaction saved.");
+  const saved = { type: "EXPENSE", localDate: "2026-12-01", categoryId: "groceries", subcategoryId: "market" };
+  const noSubcategoryView = { month: "2026-12", type: "EXPENSE", categoryId: "groceries", withoutSubcategory: "true" };
+  assert.equal(matchesHistoryView(saved, noSubcategoryView), false);
+  assert.equal(matchesHistoryView({ ...saved, subcategoryId: null }, noSubcategoryView), true);
+  assert.equal(matchesHistoryView(saved, { month: "2026-12", categoryId: "groceries" }), true);
 });
 
 test("the release and unflagged development builds deny the preview gate", () => {

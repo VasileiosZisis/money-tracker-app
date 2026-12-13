@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
-import { memo, useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 import { Action, Copy, MoneyRow, MonthStepper, Segments, SelectorPair, usePicker } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
@@ -12,13 +12,14 @@ import { adjacentMonth, formatLocalDate, formatMoney, formatPeriod } from "@/fin
 import { FinancialSessionMessage, FinanceButton, ReadMessage } from "@/finance/read-states";
 import { useAppearance } from "@/theme/appearance";
 
-type Filters = { type?: TransactionType; categoryId?: string; subcategoryId?: string };
+type Filters = { type?: TransactionType; categoryId?: string; subcategoryId?: string; withoutSubcategory?: "true" };
 type Selector = "categoryId" | "subcategoryId";
 type Continuation = { month: string; cursor: string };
 const titles = { categoryId: "Category", subcategoryId: "Subcategory" };
 const types = ["All", "Income", "Expense"] as const;
 const noCategories = [{ id: "", label: "All categories" }];
 const noSubcategories = [{ id: "", label: "All subcategories" }];
+const noSubcategory = { id: ":none", label: "No subcategory" };
 
 const TransactionRow = memo(function TransactionRow({ transaction, currency, first, last }: {
   transaction: Transaction; currency: string; first: boolean; last: boolean;
@@ -38,7 +39,7 @@ const TransactionRow = memo(function TransactionRow({ transaction, currency, fir
 });
 
 export default function TransactionsScreen() {
-  const { scope, account, palette, entryRecovery, historyViewRef } = useFinance();
+  const { scope, account, palette, entryRecovery, historyViewRef, historyDrillRef } = useFinance();
   const { nativeHeaderInset, ...scroll } = useWorkspaceScroll("Transactions");
   const picker = usePicker();
   const [selectedMonth, setSelectedMonth] = useState<string>();
@@ -47,11 +48,21 @@ export default function TransactionsScreen() {
   const [reviewError, setReviewError] = useState("");
   const [reviewResult, setReviewResult] = useState("");
   const month = selectedMonth ?? account.currentMonth;
+  useFocusEffect(useCallback(() => {
+    const drill = historyDrillRef.current;
+    if (drill) {
+      historyDrillRef.current = null;
+      const { month, ...nextFilters } = drill;
+      setSelectedMonth(month);
+      setFilters(nextFilters);
+    }
+  }, [historyDrillRef]));
   useEffect(() => {
     if (scope.ready) historyViewRef.current = { ...filters, month };
   }, [scope.ready, historyViewRef, filters, month]);
   const pendingExpense = scope.pendingExpense;
-  const reviewingMonth = pendingExpense?.month === month && !filters.type && !filters.categoryId && !filters.subcategoryId;
+  const isFiltered = Boolean(filters.type || filters.categoryId || filters.subcategoryId || filters.withoutSubcategory);
+  const reviewingMonth = pendingExpense?.month === month && !isFiltered;
   const categories = useQuery({
     queryKey: ["finance", "categories", filters.type],
     queryFn: ({ signal }) => scope.categories(filters.type, signal),
@@ -59,7 +70,7 @@ export default function TransactionsScreen() {
     enabled: scope.ready,
   });
   const history = useInfiniteQuery({
-    queryKey: ["finance", "transactions", month, account.currency, filters.type, filters.categoryId, filters.subcategoryId],
+    queryKey: ["finance", "transactions", month, account.currency, filters.type, filters.categoryId, filters.subcategoryId, filters.withoutSubcategory],
     queryFn: ({ signal, pageParam }) => scope.transactions({ ...filters, month, ...pageParam }, signal),
     initialPageParam: null as Continuation | null,
     getNextPageParam: (last) => last.nextCursor ? { cursor: last.nextCursor, month: last.month } : undefined,
@@ -94,13 +105,15 @@ export default function TransactionsScreen() {
   const categoryOptions = [...noCategories, ...(categories.data ?? []).map((item) => ({
     id: item.id, label: item.name, detail: item.isArchived ? "Archived" : undefined,
   }))];
-  const options = { categoryId: categoryOptions, subcategoryId: [...noSubcategories, ...availableSubcategories] };
+  const options = { categoryId: categoryOptions, subcategoryId: [...noSubcategories, noSubcategory, ...availableSubcategories] };
 
   function chooseFilter(key: Selector) {
-    picker.open({ title: titles[key], options: options[key], selected: filters[key] ?? "", choose: (id) => {
+    picker.open({ title: titles[key], options: options[key],
+      selected: key === "subcategoryId" && filters.withoutSubcategory ? noSubcategory.id : filters[key] ?? "", choose: (id) => {
       const value = id || undefined;
       if (key === "categoryId") setFilters((state) => state.categoryId === value ? state : { type: state.type, categoryId: value });
-      else setFilters((state) => ({ ...state, subcategoryId: value }));
+      else setFilters((state) => ({ ...state, subcategoryId: id === noSubcategory.id ? undefined : value,
+        withoutSubcategory: id === noSubcategory.id ? "true" : undefined }));
     } });
   }
 
@@ -191,11 +204,11 @@ export default function TransactionsScreen() {
               choose={(type) => setFilters({ type: type === "Income" ? "INCOME" : type === "Expense" ? "EXPENSE" : undefined })} />
             <SelectorPair surface labelAlign="center" first={{ label: activeCategory?.name ?? "All categories",
               onPress: () => chooseFilter("categoryId"), disabled: !categories.data }}
-              second={{ label: activeSubcategory?.name ?? "All subcategories",
+              second={{ label: filters.withoutSubcategory ? noSubcategory.label : activeSubcategory?.name ?? "All subcategories",
                 onPress: () => chooseFilter("subcategoryId"), disabled: !categories.data }} />
-            {(selectedMonth !== undefined || filters.type || filters.categoryId || filters.subcategoryId) && <View style={styles.filters}>
+            {(selectedMonth !== undefined || isFiltered) && <View style={styles.filters}>
               {selectedMonth !== undefined && <Action label="Current month" kind="text" onPress={() => setSelectedMonth(undefined)} />}
-              {!!(filters.type || filters.categoryId || filters.subcategoryId) && <Action label="Reset filters" kind="text" onPress={() => setFilters({})} />}
+              {isFiltered && <Action label="Reset filters" kind="text" onPress={() => setFilters({})} />}
             </View>}
             {categories.isPending && <ReadMessage message="Loading classification filters…" busy />}
             {categories.isError && <ReadMessage message="Couldn’t refresh classification filters." onRetry={() => void categories.refetch()} />}
@@ -205,7 +218,7 @@ export default function TransactionsScreen() {
         ListEmptyComponent={
           history.isPending ? <ReadMessage message="Loading transactions…" busy />
             : history.isError && !hasData && !filterRejected ? <ReadMessage message="Couldn’t load transactions." onRetry={refresh} />
-              : history.isSuccess ? <ReadMessage message={filters.type || filters.categoryId || filters.subcategoryId
+              : history.isSuccess ? <ReadMessage message={isFiltered
                 ? "No transactions match these filters." : "No transactions in this month."} /> : undefined
         }
         ListFooterComponent={history.hasNextPage ? (

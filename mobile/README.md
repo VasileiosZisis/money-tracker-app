@@ -127,6 +127,28 @@ Check native and web history against the same fictional account. Verify a
 maximum-precision transaction, linked-plan deletion, archived filtering and
 interrupted-write recovery before owner acceptance. [Acceptance criteria](../docs/MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
 
+## Phase C physical Android review
+
+Use the existing separate CashContour Dev APK, a USB connection for Metro,
+and the approved private HTTPS review account. The local backend must use the
+disposable fictional PostgreSQL fixture and the previously approved private
+tailnet. Prepare the owner data with the guarded Phase B history seed followed
+by [the Phase C owner fixture](../tests/postgres/phase-c-owner-review.sql).
+
+On the phone, open **CashContour Dev**. If the launcher appears, select
+`http://127.0.0.1:8086` after the review host has configured USB forwarding.
+Sign in to the private review account if its session expired. On the web,
+open the private HTTPS review site with the same account. Verify a completed
+period, a filter drill-down, exact chart inspection and an adjustment affecting
+only Total Balance. Pull to refresh if the web changed while the Dashboard was
+open. The Dashboard also refreshes on foreground and refreshes stale queries
+after returning to the workspace.
+
+Keep the Phase A fixture flag unset for the real authenticated Dashboard.
+The owner may compare the optimized local JavaScript session with the Phase B
+measurements on the same development APK. Physical TalkBack, VoiceOver,
+signed iOS and optimized release verification remain release gates. [Phase C API contract](../docs/MOBILE_AUTH_API.md#phase-c-dashboard-and-balance-adjustments)
+
 ## Run locally
 
 Use Node.js LTS (22.13 or newer) and npm. From the repository root:

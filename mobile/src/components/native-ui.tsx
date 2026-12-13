@@ -47,8 +47,8 @@ export function Copy({ variant = "body", tone = "foreground", style, ...props }:
     fontWeight: !fontsLoaded && bold ? "600" : undefined, fontVariant: numeric ? ["tabular-nums"] : undefined }, style]} />;
 }
 
-export function Card({ title, children, inset, trailing, compact }: PropsWithChildren<{
-  title?: string; inset?: boolean | "tinted"; trailing?: ReactNode; compact?: boolean;
+export function Card({ title, children, inset, trailing, compact, stackHeader }: PropsWithChildren<{
+  title?: string; inset?: boolean | "tinted"; trailing?: ReactNode; compact?: boolean; stackHeader?: boolean;
 }>) {
   const { palette } = useAppearance();
   const padding = inset || compact ? 12 : 16;
@@ -58,8 +58,8 @@ export function Card({ title, children, inset, trailing, compact }: PropsWithChi
     borderRadius: inset ? tokens.radius.inset : tokens.radius.card, padding,
     gap: compact ? 5 : 9,
   }]}>
-    {title && (trailing ? <View style={styles.cardHeader}>
-      <Copy variant="heading" accessibilityRole="header" style={{ flexGrow: 1 }}>{title}</Copy>{trailing}
+    {title && (trailing ? <View style={[styles.cardHeader, stackHeader && { flexDirection: "column", alignItems: "stretch" }]}>
+      <Copy variant="heading" accessibilityRole="header" style={stackHeader ? undefined : { flex: 1 }}>{title}</Copy>{trailing}
     </View> : <Copy variant="heading" accessibilityRole="header">{title}</Copy>)}
     <CardPadding.Provider value={padding}>{children}</CardPadding.Provider>
   </View>;
@@ -302,9 +302,10 @@ export function Metric({ label, value, hero, tone, size, monetary }: {
   </View>;
 }
 
-export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status, statusTone, accessibilityHint, selected, monetary = true }: {
+export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status, statusTone, accessibilityHint, selected, expanded, monetary = true }: {
   title: string; subtitle?: string; amount?: string; tone?: "success" | "destructive" | "warning" | "foreground"; onPress?: () => void;
-  icon?: IconName; status?: string; statusTone?: "success" | "warning" | "destructive" | "mutedForeground"; accessibilityHint?: string; selected?: boolean; monetary?: boolean;
+  icon?: IconName; status?: string; statusTone?: "success" | "warning" | "destructive" | "mutedForeground";
+  accessibilityHint?: string; selected?: boolean; expanded?: boolean; monetary?: boolean;
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
@@ -331,7 +332,8 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
           <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
         </View>}
       </View>
-      {onPress && <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />}
+      {onPress && <NativeIcon name={selected ? "check" : expanded ? "down" : "chevron"}
+        color={selected ? palette.primary : palette.mutedForeground} size={15} />}
     </View>
     {amount && stacked && <View style={useCardPadding ? { marginHorizontal: -Math.max(0, cardPadding - 3) } : undefined}>
       <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
@@ -341,7 +343,7 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
     onLayout: ({ nativeEvent }: Parameters<NonNullable<React.ComponentProps<typeof View>["onLayout"]>>[0]) => setWidth(nativeEvent.layout.width) };
   return <>
     {onPress ? <Pressable {...props} ref={target} onPress={() => { focus?.remember(target.current); onPress(); }} accessibilityRole="button"
-      accessibilityState={{ selected }} accessibilityLabel={[title, subtitle, status, amount].filter(Boolean).join(", ")}
+      accessibilityState={{ selected, expanded }} accessibilityLabel={[title, subtitle, status, amount].filter(Boolean).join(", ")}
       accessibilityHint={accessibilityHint}>{content}</Pressable> : <View {...props}>{content}</View>}
     {amount && amountLayout.inspection && <AmountInspection value={amount} label={title} tone={tone} />}
   </>;
@@ -456,10 +458,10 @@ export function usePicker() {
 export function percentWidth(value: number): `${number}%` {
   return `${Math.max(0, Math.min(100, value))}%`;
 }
-export function Bar({ width, color }: { width: number; color?: Palette["charts"][number] }) {
+export function Bar({ width, color, muted = false }: { width: number; color?: Palette["charts"][number]; muted?: boolean }) {
   const { palette } = useAppearance();
   return <View importantForAccessibility="no-hide-descendants" style={{ backgroundColor: palette.muted, height: 7, borderRadius: 4 }}>
-    <View style={{ width: percentWidth(width), backgroundColor: color ?? palette.primary, height: 7, borderRadius: 4 }} />
+    <View style={{ width: percentWidth(width), backgroundColor: color ?? palette.primary, height: 7, borderRadius: 4, opacity: muted ? 0.62 : 1 }} />
   </View>;
 }
 

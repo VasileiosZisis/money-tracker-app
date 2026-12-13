@@ -1,4 +1,5 @@
 import type { ExpenseInput, TransactionType } from "@/auth/account-api";
+import type { HistoryView } from "./finance-context";
 
 export type ExpenseDraft = {
   type?: TransactionType; amount: string; localDate?: string; categoryId: string; subcategoryId: string | null; source: string; note: string;
@@ -6,6 +7,12 @@ export type ExpenseDraft = {
 
 export const emptyExpense: ExpenseDraft = { amount: "", categoryId: "", subcategoryId: null, source: "", note: "" };
 export type ExpenseErrors = Partial<Record<keyof ExpenseDraft, string>>;
+
+export function matchesHistoryView(input: ExpenseInput, view: HistoryView) {
+  return input.localDate.startsWith(view.month + "-") && (!view.type || view.type === input.type) &&
+    (!view.categoryId || view.categoryId === input.categoryId) && (!view.subcategoryId || view.subcategoryId === input.subcategoryId) &&
+    (!view.withoutSubcategory || input.subcategoryId === null);
+}
 
 export function createExpenseRecovery(scopeCache: object | undefined) {
   let draft: ExpenseDraft | undefined;

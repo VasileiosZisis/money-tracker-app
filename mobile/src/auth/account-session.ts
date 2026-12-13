@@ -3,6 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { AccountApiError, type AccountApi, type AccountPreferences, type ExpenseInput, type FinanceMutation, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
 import type { requestGoogleIdToken } from "./google-sign-in";
 import type { PendingExpense, PendingMutation, StoredExpenseSession, StoredMutationSession } from "./session-storage";
+import type { BalanceRange } from "./dashboard-contract";
 
 type Store = {
   read(): Promise<string | StoredExpenseSession | StoredMutationSession | null>;
@@ -363,7 +364,7 @@ export function createAccountSession(
         // A failed marker clear on a confirmed save requires reconciliation on restart, never another write.
         await persistPendingWrite(lifecycle, null).catch(() => {});
         assertCurrent(lifecycle);
-        void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+        invalidateAfterWrite(lifecycle, marker);
         return { status: "saved", id: result.id };
       } catch (error) {
         assertCurrent(lifecycle);
@@ -394,6 +395,15 @@ export function createAccountSession(
       (key, token, signal) => api.createExpense(payload, key, token, signal));
   }
 
+  function invalidateAfterWrite(lifecycle: Lifecycle, marker: PendingWrite) {
+    if (mutationMarker(marker) && marker.operation.startsWith("adjustment.")) {
+      void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "dashboard", "balance"] }).catch(() => {});
+      void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "adjustments"] }).catch(() => {});
+      return;
+    }
+    void lifecycle.cache.invalidateQueries({ queryKey: ["finance"], predicate: (query) => query.queryKey[1] !== "adjustments" }).catch(() => {});
+  }
+
   function saveMutation(lifecycle: Lifecycle, input: FinanceMutation, newKey: () => string) {
     const serialized = JSON.stringify(input);
     const payload: FinanceMutation = JSON.parse(serialized);
@@ -415,7 +425,7 @@ export function createAccountSession(
         : api.reconcileExpense(marker.key, token, lifecycle.abort.signal), undefined, true);
       await persistPendingWrite(lifecycle, null);
       lifecycle.writeAttempt = null;
-      void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+      invalidateAfterWrite(lifecycle, marker);
       return result;
     } catch {
       return false;
@@ -446,6 +456,12 @@ export function createAccountSession(
       reconcileMutation: (marker: PendingMutation) => reconcileWrite(lifecycle, marker),
       dashboard: (signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
+      dashboardMonth: (month: string, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.dashboardMonth(month, token, lifecycle.abort.signal, signal), signal),
+      dashboardBalance: (range: BalanceRange, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.dashboardBalance(range, token, lifecycle.abort.signal, signal), signal),
+      adjustments: (signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.adjustments(token, lifecycle.abort.signal, signal), signal),
       categories: (type?: TransactionType, signal?: AbortSignal, includeArchived = true) =>
         financialRequest(lifecycle, (token) => api.categories(type, token, lifecycle.abort.signal, signal, includeArchived), signal),
       transactions: (filters: TransactionFilters, signal?: AbortSignal) =>

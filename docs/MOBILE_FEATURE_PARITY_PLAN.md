@@ -90,7 +90,8 @@ in both themes on compact and larger phones.
 
 ### B — Transactions and category management
 
-**Status** — Implemented on `mobile-dev` and awaiting owner acceptance from the accepted Phase A
+**Status** — Formally accepted by the owner at
+`e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca`. Phase B builds on the accepted Phase A
 revision `a015d644349548d662abda388a68285bff5923fb`.
 
 Authenticated Add Transaction now supports income and expense. Transactions
@@ -144,8 +145,11 @@ optimized JavaScript for the physical review, preserves the originating
 workspace header behind nested screens, and reuses unchanged native history
 sections and rows. The optimized local bundle retains the development APK,
 and several measured interactions still exceed the proposed responsiveness
-targets. Final physical B-R08 retesting and formal Phase B acceptance remain
-with the owner.
+targets. In the final physical Samsung retest, the owner rated all eight
+interaction areas Responsive, reported overall satisfaction and gave no
+additional observations. This closes B-R08 for milestone acceptance. The
+measured gaps remain tracked for optimized release verification. The owner
+approved the documented verification deferrals and retained the release gates.
 
 **Accept when** same-account Android and web agree after add, edit and delete,
 history can still filter archived entries, category changes preserve existing
@@ -154,10 +158,28 @@ once with a clear recovery path.
 
 ### C — Financial dashboard
 
-Add month selection, existing actual and forecast metrics, Needs Attention,
-the independent Total Balance range and balance adjustments, and compact
-financial charts. Use existing server planning state for planning and forecast
-data. Move occurrence actions and handoffs into Phase D as needed.
+**Status** — Implemented on `mobile-dev` and awaiting formal owner
+acceptance. The owner authorized Phase C from accepted Phase B revision
+`e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca`.
+
+Dashboard now loads the independent completed-month ledger and
+selected-month cards from the same authoritative calculations as web.
+It supports exact chart inspection, category and subcategory drill-down
+into Transactions, read-only planned state, Needs Attention and recent
+transactions. Balance adjustment management uses shared stale-record
+checks and the existing native durable receipt workflow.
+[Contracts](MOBILE_AUTH_API.md#phase-c-dashboard-and-balance-adjustments)
+· [Guarded PostgreSQL verification](MOBILE_POSTGRES_VERIFICATION.md#execute-the-approved-stage)
+
+The guarded integration scenario establishes 300.00 safe to spend, 30.00
+daily, 210.00 weekly, 550.00 projected net, and 200.0% planned-income
+realization. An adjustment changes only the completed ledger. The web
+Dashboard and the private native HTTPS route agree on the rich review
+account. Web stale editor verification kept the draft through a deliberate
+revision refresh. Android and iOS JavaScript exports passed. Physical
+TalkBack and VoiceOver, signed iOS rendering, optimized release
+performance, and the published dependency advisory review remain release
+gates. Phase D occurrence management remains a separate milestone.
 
 **Accept when** native and web match on current and historical months,
 including empty data, negative balances, confidence states, pending income,

@@ -1,36 +1,65 @@
-export function formatMoney(amount: string, currency: string, locale?: string) {
-  const negative = amount.startsWith("-");
-  const [whole, fraction] = (negative ? amount.slice(1) : amount).split(".");
-  const money = new Intl.NumberFormat(locale, {
-    style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
-  });
-  // Within this bound, a double is precise enough for Intl to round back to the exact cent.
-  if (whole.length <= 13) return money.format(Number(amount));
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const moneyTemplates = new Map<string, (whole: string, fraction: string) => string>();
 
-  // Probe Intl with small numbers on engines without BigInt support in NumberFormat.
+function dateFormatter(locale: string | undefined, period: boolean) {
+  const key = `${locale ?? ""}/${period}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, period ? { month: "long", year: "numeric", timeZone: "UTC" }
+      : { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    dateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+function moneyTemplate(currency: string, locale: string | undefined, precision: number, negative: boolean, wholeLength: number) {
+  const probeLength = Math.min(wholeLength, 13);
+  const key = `${currency}/${locale ?? ""}/${precision}/${negative}/${probeLength}`;
+  const cached = moneyTemplates.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.NumberFormat(locale, {
+    style: "currency", currency, minimumFractionDigits: precision, maximumFractionDigits: precision,
+  });
   const digits = new Intl.NumberFormat(locale, { useGrouping: false });
   const alphabet = Array.from({ length: 10 }, (_, digit) => digits.format(digit));
-  const digitEnd = alphabet[1];
-  const template = money.format(negative ? -123456789.11 : 123456789.11);
-  const start = template.indexOf(digitEnd);
-  const end = template.lastIndexOf(digitEnd) + digitEnd.length;
-  const numeric = template.slice(start, end);
-  const integer = numeric.slice(0, numeric.length - digitEnd.length * 2);
-  const integerEnd = integer.lastIndexOf(alphabet[9]) + alphabet[9].length;
-  const separator = integer.slice(integerEnd);
-  const group = integer.slice(0, integerEnd).split(/[^\p{Number}]+/u);
-  const primary = [...group.at(-1)!].length;
-  const secondary = [...(group.at(-2) ?? group[0])].length;
-  const groupingMark = integer.match(/[^\p{Number}]+/u)?.[0];
-  const localize = (value: string) => [...value].map((digit) => alphabet[Number(digit)]).join("");
-  const groups = [whole.slice(-primary)];
-  let rest = whole.slice(0, -primary);
-  while (rest && groupingMark) {
-    groups.unshift(rest.slice(-secondary));
-    rest = rest.slice(0, -secondary);
-  }
-  return template.slice(0, start) + localize(rest) + groups.map(localize).join(groupingMark ?? "") +
-    separator + localize(fraction) + template.slice(end);
+  const localize = (value: string) => value.replace(/\d/g, (digit) => alphabet[Number(digit)]);
+  // Intl only receives a safe integer probe for placement, signs and grouping.
+  // The actual amount never becomes a floating-point number.
+  const probe = Number("1".repeat(probeLength)) * (negative ? -1 : 1);
+  const parts = formatter.formatToParts(probe);
+  const groups = parts.filter((part) => part.type === "integer").map(({ value }) => [...value].length);
+  const groupingMark = parts.find((part) => part.type === "group")?.value;
+  const primary = groups.at(-1) ?? probeLength;
+  const secondary = groups.at(-2) ?? primary;
+  const render = (whole: string, fraction: string) => {
+    const localizedGroups = [whole.slice(-primary)];
+    let rest = whole.slice(0, -primary);
+    while (rest && groupingMark) {
+      localizedGroups.unshift(rest.slice(-secondary));
+      rest = rest.slice(0, -secondary);
+    }
+    const integer = localize(rest) + localizedGroups.map(localize).join(groupingMark ?? "");
+    let includedInteger = false;
+    return parts.map((part) => {
+      if (part.type === "integer") {
+        if (includedInteger) return "";
+        includedInteger = true;
+        return integer;
+      }
+      if (part.type === "group") return "";
+      if (part.type === "fraction") return localize(fraction);
+      return part.value;
+    }).join("");
+  };
+  if (moneyTemplates.size >= 120) moneyTemplates.clear();
+  moneyTemplates.set(key, render);
+  return render;
+}
+
+export function formatMoney(amount: string, currency: string, locale?: string, precision = 2) {
+  const negative = amount.startsWith("-");
+  const [whole, fraction = ""] = (negative ? amount.slice(1) : amount).split(".");
+  return moneyTemplate(currency, locale, precision, negative, whole.length)(whole, fraction.padEnd(precision, "0"));
 }
 
 export function formatAccountDate(formatter: Intl.DateTimeFormat, date = new Date()) {
@@ -39,15 +68,11 @@ export function formatAccountDate(formatter: Intl.DateTimeFormat, date = new Dat
 }
 
 export function formatPeriod(value: string, locale?: string) {
-  return new Intl.DateTimeFormat(locale, {
-    month: "long", year: "numeric", timeZone: "UTC",
-  }).format(new Date(value + "-01T00:00:00Z"));
+  return dateFormatter(locale, true).format(new Date(value + "-01T00:00:00Z"));
 }
 
 export function formatLocalDate(value: string, locale?: string) {
-  return new Intl.DateTimeFormat(locale, {
-    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
-  }).format(new Date(value + "T00:00:00Z"));
+  return dateFormatter(locale, false).format(new Date(value + "T00:00:00Z"));
 }
 
 export function adjacentMonth(value: string, direction: number) {

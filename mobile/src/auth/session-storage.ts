@@ -7,6 +7,7 @@ export type StoredMutationSession = { refreshToken: string; pendingMutation: Pen
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const mutationOperations: readonly FinanceMutationOperation[] = [
   "transaction.update", "transaction.delete", "category.create", "category.update", "category.lifecycle",
+  "adjustment.create", "adjustment.update", "adjustment.delete",
 ];
 
 function readWriteSession(value: string | null): StoredExpenseSession | StoredMutationSession | null {

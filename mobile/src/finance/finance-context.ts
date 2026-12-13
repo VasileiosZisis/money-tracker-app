@@ -16,6 +16,7 @@ export const FinanceContext = createContext<{
   entryRecovery: { read: () => ExpenseDraft | undefined; write: (draft?: ExpenseDraft) => void };
   expenseNotice: string;
   historyViewRef: RefObject<HistoryView | null>;
+  historyDrillRef: RefObject<HistoryView | null>;
   showExpenseNotice: (message: string) => void;
   retryAccount(): void;
 } | null>(null);

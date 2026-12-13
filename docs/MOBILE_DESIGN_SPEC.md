@@ -153,6 +153,15 @@ Planned Items first: one card with two stacked groups (bills then income), pendi
 
 Recent Transactions next: compact date-grouped category-first rows (align with the final Transactions decision), optional subcategory/source, signed amount, relevant date and details link. View all opens Transactions with the selected month. Do not add a separate dashboard-wide total or substitute pending plans for actual transactions.
 
+Phase C uses real authenticated planned state in a read-only Dashboard card.
+The card directs owners to the web for handling until Phase D provides the
+shared native detail workflow. Dashboard expense drill-down uses the existing
+Transactions workspace, with separate All subcategories and No subcategory
+choices. The Total Balance and monthly selection stay independent. A valid
+range with no activity explicitly describes the carried balance. A failed
+adjustment revision check displays the current record separately so the draft
+can be resubmitted deliberately.
+
 ## 5. Transactions — approved record-management workspace
 
 No monthly financial summary. Month navigation followed by permanently visible All/Income/Expense type, category and subcategory controls (not the earlier classification filter-sheet-only proposal). Natural scrolling: month and all filters scroll with list; no sticky filter area or fully sticky global header. Unified type segment and side-by-side category/subcategory selectors with adaptive stacking. Reset filters is a lightweight text action visible only when a filter is active. Searchable classification sheets include parent context for independent subcategory choices. Filter reset preserves month; type changes reset classifications, category changes reset dependent subcategory, and independent subcategory filtering works when no category is chosen. Historical archived categories remain selectable, labeled as archived. Maintain account-and-filter-bound cursor paging, explicit Load more, pull-to-refresh, no duplicate rows, and recovery when a cursor becomes invalid. Do not compute totals from incomplete pages.

@@ -241,13 +241,16 @@ test("interrupted Phase B writes retain the original in-memory request and recon
   assert.equal(restarted.saved(), tokens("b").refreshToken);
 });
 
-test("after restart, interrupted deletion and classification writes must be verified before replacement", async (t) => {
+test("after restart, interrupted record writes must be verified before replacement", async (t) => {
   const revision = "a".repeat(64);
   const cases = [
     { operation: "transaction.delete", id: "fixture-transaction", revision },
     { operation: "category.update", id: "fixture-category", revision, renamed: [], added: ["Review"], removed: [] },
     { operation: "category.lifecycle", id: "fixture-category", revision, archived: true },
     { operation: "category.lifecycle", id: "fixture-category", revision, archived: false },
+    { operation: "adjustment.create", id: "fixture-adjustment", input: { amount: "12.34", effectiveMonth: "2025-12", note: "Fictional" } },
+    { operation: "adjustment.update", id: "fixture-adjustment", revision, input: { amount: "23.45", effectiveMonth: "2025-12", note: "Fictional" } },
+    { operation: "adjustment.delete", id: "fixture-adjustment", revision },
   ];
   for (const original of cases) {
     for (const status of ["recorded", "closed"]) {

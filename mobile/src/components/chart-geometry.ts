@@ -7,7 +7,7 @@ export function chartAxis(values: readonly number[], includeZero = false) {
     max = Math.max(max, 0);
   }
   if (min === max) {
-    const padding = Math.max(Math.abs(min) * 0.1, 1);
+    const padding = min === 0 ? 1 : Math.abs(min) * 0.1;
     min -= padding;
     max += padding;
   }
@@ -16,9 +16,12 @@ export function chartAxis(values: readonly number[], includeZero = false) {
   const step = ([1, 2, 2.5, 5, 10].find((item) => item >= interval / magnitude) ?? 10) * magnitude;
   const floor = Math.floor(min / step);
   const ceiling = Math.ceil(max / step);
+  const low = !includeZero && min > 0 && floor === 0 ? min / 2 : floor * step;
+  const high = !includeZero && max < 0 && ceiling === 0 ? max / 2 : ceiling * step;
   return {
-    low: floor * step, high: ceiling * step,
-    ticks: Array.from({ length: ceiling - floor + 1 }, (_, idx) => (floor + idx) * step),
+    low, high,
+    ticks: Array.from({ length: ceiling - floor + 1 }, (_, idx) => (floor + idx) * step)
+      .filter((tick) => tick >= low && tick <= high),
   };
 }
 

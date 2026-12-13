@@ -799,6 +799,17 @@ preserved. Category edits apply staged subcategory changes together.
 Interrupted writes can be verified before sending any replacement. Phase B is
 at the owner-review gate on the development branch. [Active native plan](MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
 
+### Native Phase C development milestone
+
+The Phase C candidate provides a live Dashboard with independent
+completed-ledger and monthly selection, exact chart inspection, forecast
+and pace, Needs Attention, read-only planned summaries, and navigation to
+real transactions. Positive completed-month adjustments affect only Total
+Balance. Existing adjustment editors use record revisions, and native
+writes also support durable reconciliation. The candidate awaits formal
+owner acceptance. The production Android pilot keeps its existing API
+contract.
+
 ## Open Roadmap
 
 The [roadmap](ROADMAP.md) tracks open product ideas. The

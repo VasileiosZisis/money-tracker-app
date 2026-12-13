@@ -3,12 +3,12 @@ import { uuid } from "expo";
 import { router, usePreventRemove } from "expo-router";
 import { useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Alert, Keyboard, type ScrollView, type TextInput, type View } from "react-native";
-import type { ExpenseInput, FinanceMutation, TransactionDetail } from "@/auth/account-api";
+import type { FinanceMutation, TransactionDetail } from "@/auth/account-api";
 import { Action, Card, Copy, DetailFrame, Feedback, MoneyRow, Segments, usePicker } from "@/components/native-ui";
 import { TransactionDatePicker } from "@/components/transaction-date-picker";
 import { TransactionFields } from "@/components/transaction-fields";
-import { emptyExpense, prepareExpense, type ExpenseDraft, type ExpenseErrors } from "./expense-draft";
-import { useFinance, type HistoryView } from "./finance-context";
+import { emptyExpense, matchesHistoryView, prepareExpense, type ExpenseDraft, type ExpenseErrors } from "./expense-draft";
+import { useFinance } from "./finance-context";
 import { formatLocalDate, formatMoney, formatPeriod } from "./format";
 import { FinancialSessionMessage } from "./read-states";
 
@@ -142,7 +142,7 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
         setLeaving(true);
         disablePrevention();
         const message = baseline ? "Transaction updated." : `${typeLabel} saved for ${formatLocalDate(input.localDate)}.`;
-        showExpenseNotice((origin === "Transactions" || record) && historyViewRef.current && !matchesView(input, historyViewRef.current)
+        showExpenseNotice((origin === "Transactions" || record) && historyViewRef.current && !matchesHistoryView(input, historyViewRef.current)
           ? `${message} It falls outside the current month or filters.` : message);
         AccessibilityInfo.announceForAccessibility(message);
         if (router.canGoBack()) router.back();
@@ -249,9 +249,4 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
         choose={(value) => { change("localDate", value); setDateOpen(false); }} />}
     </>}
   </DetailFrame>;
-}
-
-function matchesView(input: ExpenseInput, view: HistoryView) {
-  return input.localDate.startsWith(view.month + "-") && (!view.type || view.type === input.type) &&
-    (!view.categoryId || view.categoryId === input.categoryId) && (!view.subcategoryId || view.subcategoryId === input.subcategoryId);
 }
