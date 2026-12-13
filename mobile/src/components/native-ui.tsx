@@ -174,10 +174,16 @@ export function Field({ label, error, errorPosition = "after", amount, currency,
   const nativeInput = useRef<ComponentRef<typeof TextInput>>(null);
   useImperativeHandle(inputRef, () => nativeInput.current!, []);
   const [focused, setFocused] = useState(false);
+  const [amountWidth, setAmountWidth] = useState(0);
+  const [symbolWidth, setSymbolWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const symbol = useMemo(() => currency && new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
     .formatToParts(0).find((part) => part.type === "currency")?.value, [currency]);
   const inputSurface = { backgroundColor: palette.muted, borderColor: error ? palette.destructive : focused ? palette.primary : palette.border };
+  const currencySlot = symbol ? (symbolWidth || intactAmountWidth(symbol, tokens.type.summary, fontScale)) + 5 : 0;
+  const amountTextWidth = amount ? intactAmountWidth(input.value || input.placeholder || "0.00", tokens.type.hero, fontScale) : 0;
+  const symbolLeft = Math.max(4, (amountWidth - currencySlot - amountTextWidth) / 2);
+
   const editable = <TextInput {...input} multiline={multiline} ref={nativeInput} accessibilityLabel={label} placeholderTextColor={palette.mutedForeground}
     onFocus={(event) => {
       setFocused(true);
@@ -189,17 +195,19 @@ export function Field({ label, error, errorPosition = "after", amount, currency,
       color: palette.foreground,
       fontFamily: fontsLoaded ? amount ? "JetBrainsMono_500Medium" : "Inter_400Regular" : undefined,
       minHeight: multiline ? 74 : 48, textAlignVertical: multiline ? "top" : "center",
-    }, multiline && { maxHeight: 112 }, amount && { textAlign: "center", fontSize: tokens.type.hero, paddingHorizontal: 2,
-      width: intactAmountWidth(input.value || input.placeholder || "0.00", tokens.type.hero, fontScale) + 12, flexShrink: 1 }, style]} />;
+    }, multiline && { maxHeight: 112 }, amount && { textAlign: "center", fontSize: tokens.type.hero,
+      paddingLeft: currencySlot + 4, paddingRight: 4 }, style]} />;
   const errorText = error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>;
   return <View ref={group} collapsable={!formFocus} style={{ gap: 6 }}>
     <Copy variant="label" style={amount && { textAlign: "center" }}>{label}</Copy>
     {errorPosition === "before" && errorText}
-    {amount ? <View style={[styles.amountInput, styles.inputWell, inputSurface]}>
-      <Pressable style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" focusable={false}
-        onPress={() => nativeInput.current?.focus()} />
-      {symbol && <View pointerEvents="none"><Copy variant="summary" accessible={false} tone="mutedForeground">{symbol}</Copy></View>}
+    {amount ? <View onLayout={({ nativeEvent }) => setAmountWidth(nativeEvent.layout.width)} style={[styles.inputWell, inputSurface]}>
       {editable}
+      {symbol && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+        onLayout={({ nativeEvent }) => setSymbolWidth(nativeEvent.layout.width)}
+        style={[styles.amountCurrency, { left: symbolLeft, opacity: amountWidth ? 1 : 0 }]}>
+        <Copy variant="summary" tone="mutedForeground">{symbol}</Copy>
+      </View>}
     </View> : editable}
     {errorPosition === "after" && errorText}
   </View>;
@@ -521,7 +529,7 @@ export const styles = StyleSheet.create({
   disclosure: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },
   input: { paddingHorizontal: 10, paddingVertical: 8, fontSize: 16 },
   inputWell: { borderWidth: 1, borderRadius: tokens.radius.control },
-  amountInput: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
+  amountCurrency: { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
   formViewport: { flex: 1 },
   inspectedAmount: { marginHorizontal: -8 },
   detailHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 4, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
