@@ -80,7 +80,7 @@ export default function DashboardScreen() {
         {balance.data.validationError} Showing All time.
       </Copy>}
       {balance.data && <TotalBalanceContents data={balance.data} />}
-      <Action label="Balance adjustments" kind="selector" onPress={() => router.push("/balance-adjustments")} />
+      <Action label="Balance adjustments" kind="navigation" onPress={() => router.push("/balance-adjustments")} />
     </Card>
     <MonthStepper label={formatPeriod(month)} open={chooseMonth}
       previous={previous !== month ? () => setSelectedMonth(previous) : undefined}

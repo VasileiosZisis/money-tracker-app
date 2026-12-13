@@ -7,7 +7,7 @@ import type { FinanceMutation, TransactionDetail } from "@/auth/account-api";
 import { Action, Card, Copy, DetailFrame, Feedback, MoneyRow, Segments, usePicker } from "@/components/native-ui";
 import { TransactionDatePicker } from "@/components/transaction-date-picker";
 import { TransactionFields } from "@/components/transaction-fields";
-import { emptyExpense, matchesHistoryView, prepareExpense, type ExpenseDraft, type ExpenseErrors } from "./expense-draft";
+import { emptyExpense, expenseErrorsAfterEdit, matchesHistoryView, prepareExpense, type ExpenseDraft, type ExpenseErrors } from "./expense-draft";
 import { useFinance } from "./finance-context";
 import { formatLocalDate, formatMoney, formatPeriod } from "./format";
 import { FinancialSessionMessage } from "./read-states";
@@ -34,6 +34,8 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
   const [dateOpen, setDateOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const sourceRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const noteRef = useRef<ComponentRef<typeof TextInput>>(null);
   const contentRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const classificationTop = useRef(0);
   const classificationControls = useRef<Partial<Record<typeof classificationFields[number], ComponentRef<typeof View> | null>>>({});
@@ -73,8 +75,7 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
     if (key === "categoryId" && value === draft.categoryId) return;
     setDraft((current) => ({ ...current, [key]: value,
       ...(key === "type" ? { categoryId: "", subcategoryId: null } : key === "categoryId" ? { subcategoryId: null } : {}) }));
-    setErrors((current) => ({ ...current, [key]: undefined,
-      ...(key === "type" ? { categoryId: undefined, subcategoryId: undefined } : key === "categoryId" ? { subcategoryId: undefined } : {}) }));
+    setErrors((current) => expenseErrorsAfterEdit(current, key, value));
     if (!conflicted) setNotice("");
   }
 
@@ -108,11 +109,15 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
   function showFieldErrors(fieldErrors: ExpenseErrors) {
     setErrors(fieldErrors);
     if (fieldErrors.amount) {
-      amountRef.current?.focus();
+      requestAnimationFrame(() => amountRef.current?.focus());
       return;
     }
     const field = classificationFields.find((key) => fieldErrors[key]);
-    if (!field) return;
+    if (!field) {
+      const input = fieldErrors.source ? sourceRef : fieldErrors.note ? noteRef : undefined;
+      if (input) requestAnimationFrame(() => input.current?.focus());
+      return;
+    }
     contentRef.current?.scrollTo({ y: Math.max(0, classificationTop.current - 12) });
     void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
       const control = classificationControls.current[field];
@@ -179,7 +184,7 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
 
   const readyToSave = scope.ready && !conflicted && (!hasPending || matchingRetry) && (!baseline || dirty);
   const action = scope.savingWrite ? "Saving…" : matchingRetry ? "Retry save" : baseline ? "Save changes" : `Save ${typeLabel.toLowerCase()}`;
-  return <DetailFrame title={baseline ? "Edit Transaction" : "Add Transaction"} close={close} closeLabel="Close" contentRef={contentRef}
+  return <DetailFrame title={baseline ? "Edit Transaction" : "Add Transaction"} close={close} closeLabel="Close" contentRef={contentRef} keyboardForm
     footer={scope.ready && <Action label={action} onPress={() => void submit()} disabled={!readyToSave || scope.savingWrite || (!category && !matchingRetry)}
       kind="primary" />}>
     {!scope.ready ? <FinancialSessionMessage /> : <>
@@ -224,7 +229,8 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
       {categories.isPending && <Feedback text={`Loading ${typeLabel.toLowerCase()} categories…`} busy />}
       {categories.isError && <Feedback text="Couldn’t load categories." retry={() => void categories.refetch()} />}
       {categories.isSuccess && !choices.length && !matchingRetry && <Feedback text={`Create or restore an ${typeLabel.toLowerCase()} category to continue.`} />}
-      <TransactionFields currency={account.currency} amountRef={amountRef} autoFocus={!baseline && !hasPending && !draft.amount}
+      <TransactionFields currency={account.currency} amountRef={amountRef} sourceRef={sourceRef} noteRef={noteRef}
+        autoFocus={!baseline && !hasPending && !draft.amount}
         onClassificationLayout={({ nativeEvent }) => { classificationTop.current = nativeEvent.layout.y; }}
         classificationRef={(field, view) => { classificationControls.current[field] = view; }}
         amount={draft.amount} date={`${input.localDate === account.localDate ? "Today · " : ""}${formatLocalDate(input.localDate)}`}

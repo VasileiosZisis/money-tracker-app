@@ -8,6 +8,7 @@ type TransactionFieldsProps = {
   update: (key: "amount" | "date" | "source" | "note", value: string) => void;
   category: string; subcategory: string; chooseCategory: () => void; chooseSubcategory: () => void;
   chooseDate: () => void; currency: string; amountRef?: Ref<ComponentRef<typeof TextInput>>; autoFocus?: boolean; disabled?: boolean;
+  sourceRef?: Ref<ComponentRef<typeof TextInput>>; noteRef?: Ref<ComponentRef<typeof TextInput>>;
   canChooseCategory?: boolean; canChooseSubcategory?: boolean;
   onClassificationLayout?: (event: LayoutChangeEvent) => void;
   classificationRef?: (field: "categoryId" | "subcategoryId" | "localDate", view: ComponentRef<typeof View> | null) => void;
@@ -15,7 +16,7 @@ type TransactionFieldsProps = {
 };
 export function TransactionFields({
   amount, date, source, note, update, category, subcategory, chooseCategory, chooseSubcategory, chooseDate,
-  currency, amountRef, autoFocus, disabled, canChooseCategory = true, canChooseSubcategory = true, errors,
+  currency, amountRef, sourceRef, noteRef, autoFocus, disabled, canChooseCategory = true, canChooseSubcategory = true, errors,
   onClassificationLayout, classificationRef,
 }: TransactionFieldsProps) {
   const [amountFocused, setAmountFocused] = useState(false);
@@ -39,8 +40,8 @@ export function TransactionFields({
       {errors?.date && <Copy tone="destructive" accessibilityLiveRegion="polite">{errors.date}</Copy>}
     </Card></View>
     <Card title="Optional details">
-      <Field label="Source" value={source} onChangeText={(text) => update("source", text)} maxLength={120} editable={!disabled} error={errors?.source} />
-      <Field label="Note" value={note} onChangeText={(text) => update("note", text)} maxLength={500} multiline editable={!disabled} error={errors?.note} />
+      <Field label="Source" value={source} inputRef={sourceRef} onChangeText={(text) => update("source", text)} maxLength={120} editable={!disabled} error={errors?.source} />
+      <Field label="Note" value={note} inputRef={noteRef} onChangeText={(text) => update("note", text)} maxLength={500} multiline editable={!disabled} error={errors?.note} />
     </Card>
   </>;
 }

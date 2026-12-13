@@ -7,6 +7,8 @@ const shapes = {
   back: "M14.5 5.5 8 12l6.5 6.5",
   chevron: "m9 6 6 6-6 6",
   down: "m6 9 6 6 6-6",
+  up: "m6 15 6-6 6 6",
+  select: "m8 9 4-4 4 4m-8 6 4 4 4-4",
   check: "m5 12 4 4L19 6",
   dashboard: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   insights: "M3 19.5h18M6 16v-4h3v4M10.5 16V5h3v11M15 16V9h3v7",

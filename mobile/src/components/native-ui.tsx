@@ -1,5 +1,5 @@
 import { setStringAsync } from "expo-clipboard";
-import { createContext, use, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from "react";
+import { createContext, use, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode, type Ref, type RefObject } from "react";
 import {
   AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps, type TextInputProps, type TextProps,
@@ -10,6 +10,7 @@ import { useAppearance } from "@/theme/appearance";
 import { tokens, type Palette } from "@/theme/colors";
 import { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } from "./amount-layout";
 import { segmentsStack, selectorPairGap, selectorPairWidths } from "./control-layout";
+import { FormFieldFocus, FormScrollView } from "./form-scroll";
 import { NativeIcon, type IconName } from "./native-icon";
 
 type NativeView = ComponentRef<typeof View>;
@@ -65,18 +66,19 @@ export function Card({ title, children, inset, trailing, compact, stackHeader }:
   </View>;
 }
 
-export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign }: {
-  label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow"; disabled?: boolean;
+export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign, integrated }: {
+  label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow" | "navigation"; disabled?: boolean;
   selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string;
-  icon?: IconName; fieldLabel?: string; labelAlign?: "left" | "center";
+  icon?: IconName; fieldLabel?: string; labelAlign?: "left" | "center"; integrated?: boolean;
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
   const target = useRef<NativeView>(null);
   const { fontScale, width } = useWindowDimensions();
-  const row = kind === "selector" || kind === "sheetRow";
+  const selector = kind === "selector";
+  const row = selector || kind === "sheetRow" || kind === "navigation";
   const stacked = !!fieldLabel && (fontScale > 1.25 || width < 360);
-  const understated = kind === "text" || kind === "icon" || row;
+  const understated = kind === "text" || kind === "icon" || kind === "sheetRow" || integrated;
   const tone = kind === "primary" ? "primaryForeground" : kind === "danger" ? "destructive" :
     selected || kind === "text" ? "primary" : "foreground";
   return <Pressable ref={(view) => {
@@ -85,16 +87,16 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
   }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, label].join(", ") : label)} accessibilityState={{ disabled, selected }} disabled={disabled}
     onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [styles.action, {
       borderColor: selected ? palette.primary : palette.border,
-      borderWidth: understated ? 0 : StyleSheet.hairlineWidth, opacity: disabled ? 0.46 : pressed ? 0.72 : 1,
-      backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : undefined,
+      borderWidth: understated ? 0 : selector ? 1 : StyleSheet.hairlineWidth, opacity: disabled ? 0.46 : pressed ? 0.72 : 1,
+      backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : selector && !integrated ? palette.surface : undefined,
       alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined,
     }, row && styles.selector, stacked && { flexWrap: "wrap" }]}>
     {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
     {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
     {kind !== "icon" && <Copy variant="label" tone={tone}
       style={{ textAlign: labelAlign ?? (row ? "left" : "center"), flex: row ? 1 : undefined, flexShrink: 1, minWidth: 0 }}>{label}</Copy>}
-    {kind === "selector" && <View style={styles.selectorChevron}>
-      <NativeIcon name="down" color={palette.mutedForeground} size={16} />
+    {(selector || kind === "navigation") && <View style={styles.selectorIndicator}>
+      <NativeIcon name={selector ? "select" : "chevron"} color={palette.mutedForeground} size={16} />
     </View>}
   </Pressable>;
 }
@@ -124,10 +126,9 @@ function useControlLabelWidths(labels: readonly string[]) {
   };
 }
 
-export function SelectorPair({ first, second, surface, labelAlign }: {
-  first: Selector; second: Selector; surface?: boolean; labelAlign?: "left" | "center";
+export function SelectorPair({ first, second, labelAlign }: {
+  first: Selector; second: Selector; labelAlign?: "left" | "center";
 }) {
-  const { palette } = useAppearance();
   const { fontScale, width: screen } = useWindowDimensions();
   const [width, setWidth] = useState(0);
   const labels = useControlLabelWidths([first.label, second.label]);
@@ -135,8 +136,7 @@ export function SelectorPair({ first, second, surface, labelAlign }: {
   return <View style={{ flexDirection: widths ? "row" : "column", gap: selectorPairGap }}
     onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
     {[first, second].map((selector, index) => <View key={index}
-      style={[widths && { flexBasis: widths[index], flexGrow: 1, minWidth: 0 },
-        surface && { backgroundColor: palette.surface, borderRadius: tokens.radius.control }]}>
+      style={widths ? { flexBasis: widths[index], flexGrow: 1, minWidth: 0 } : undefined}>
       <Action kind="selector" labelAlign={labelAlign} {...selector} />
     </View>)}
     {labels.probe}
@@ -164,27 +164,41 @@ export function Segments<T extends string>({ options, value, choose, label, icon
   </View>;
 }
 
-export function Field({ label, error, errorPosition = "after", amount, currency, inputRef, style, multiline, ...input }: TextInputProps & {
+export function Field({ label, error, errorPosition = "after", amount, currency, inputRef, style, multiline, onFocus, onBlur, ...input }: TextInputProps & {
   label: string; error?: string; amount?: boolean; currency?: string; inputRef?: Ref<ComponentRef<typeof TextInput>>;
   errorPosition?: "before" | "after";
 }) {
   const { palette, fontsLoaded } = useAppearance();
+  const formFocus = use(FormFieldFocus);
+  const group = useRef<NativeView>(null);
+  const nativeInput = useRef<ComponentRef<typeof TextInput>>(null);
+  useImperativeHandle(inputRef, () => nativeInput.current!, []);
+  const [focused, setFocused] = useState(false);
   const { fontScale } = useWindowDimensions();
-  const symbol = currency && new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
-    .formatToParts(0).find((part) => part.type === "currency")?.value;
-  const editable = <TextInput {...input} multiline={multiline} ref={inputRef} accessibilityLabel={label} placeholderTextColor={palette.mutedForeground}
-    selectionColor={palette.primary} style={[styles.input, {
-      borderColor: error ? palette.destructive : palette.border, color: palette.foreground,
+  const symbol = useMemo(() => currency && new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+    .formatToParts(0).find((part) => part.type === "currency")?.value, [currency]);
+  const inputSurface = { backgroundColor: palette.muted, borderColor: error ? palette.destructive : focused ? palette.primary : palette.border };
+  const editable = <TextInput {...input} multiline={multiline} ref={nativeInput} accessibilityLabel={label} placeholderTextColor={palette.mutedForeground}
+    onFocus={(event) => {
+      setFocused(true);
+      if (group.current && nativeInput.current) formFocus?.focus(group.current, nativeInput.current);
+      onFocus?.(event);
+    }}
+    onBlur={(event) => { setFocused(false); if (group.current) formFocus?.blur(group.current); onBlur?.(event); }}
+    selectionColor={palette.primary} underlineColorAndroid="transparent" style={[styles.input, !amount && styles.inputWell, !amount && inputSurface, {
+      color: palette.foreground,
       fontFamily: fontsLoaded ? amount ? "JetBrainsMono_500Medium" : "Inter_400Regular" : undefined,
       minHeight: multiline ? 74 : 48, textAlignVertical: multiline ? "top" : "center",
-    }, amount && { textAlign: "center", fontSize: tokens.type.hero, borderBottomWidth: 0, paddingHorizontal: 2,
+    }, multiline && { maxHeight: 112 }, amount && { textAlign: "center", fontSize: tokens.type.hero, paddingHorizontal: 2,
       width: intactAmountWidth(input.value || input.placeholder || "0.00", tokens.type.hero, fontScale) + 12, flexShrink: 1 }, style]} />;
   const errorText = error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>;
-  return <View style={{ gap: 6 }}>
+  return <View ref={group} collapsable={!formFocus} style={{ gap: 6 }}>
     <Copy variant="label" style={amount && { textAlign: "center" }}>{label}</Copy>
     {errorPosition === "before" && errorText}
-    {amount ? <View style={styles.amountInput}>
-      {symbol && <Copy variant="summary" accessible={false} tone="mutedForeground">{symbol}</Copy>}
+    {amount ? <View style={[styles.amountInput, styles.inputWell, inputSurface]}>
+      <Pressable style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" focusable={false}
+        onPress={() => nativeInput.current?.focus()} />
+      {symbol && <View pointerEvents="none"><Copy variant="summary" accessible={false} tone="mutedForeground">{symbol}</Copy></View>}
       {editable}
     </View> : editable}
     {errorPosition === "after" && errorText}
@@ -315,7 +329,8 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
   const [width, setWidth] = useState(0);
   const amountLayout = useAmountLayout(amount, "money", monetary);
   const rowWidth = width || screen - 64;
-  const available = rowWidth - (icon ? 28 : 0) - (onPress ? 19 : 0);
+  const trailingWidth = onPress ? (expanded === undefined ? 19 : 29) : 0;
+  const available = rowWidth - (icon ? 28 : 0) - trailingWidth;
   const stacked = !!amount && stackFinancialRow(amount, title, available, fontScale);
   const amountWidth = amountLayout.numeric ? amountLayout.estimate : undefined;
   const useCardPadding = stacked && Math.max(amountWidth ?? 0, amountLayout.naturalWidth ?? 0) > rowWidth;
@@ -332,8 +347,11 @@ export function MoneyRow({ title, subtitle, amount, tone, onPress, icon, status,
           <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
         </View>}
       </View>
-      {onPress && <NativeIcon name={selected ? "check" : expanded ? "down" : "chevron"}
-        color={selected ? palette.primary : palette.mutedForeground} size={15} />}
+      {onPress && (expanded === undefined
+        ? <NativeIcon name={selected ? "check" : "chevron"} color={selected ? palette.primary : palette.mutedForeground} size={15} />
+        : <View style={[styles.disclosure, { backgroundColor: palette.muted }]}>
+          <NativeIcon name={expanded ? "up" : "down"} color={palette.mutedForeground} size={15} />
+        </View>)}
     </View>
     {amount && stacked && <View style={useCardPadding ? { marginHorizontal: -Math.max(0, cardPadding - 3) } : undefined}>
       <AmountLine value={amount} size="money" tone={tone} layout={amountLayout} />
@@ -373,19 +391,21 @@ export function Content({ contentContainerStyle, nativeHeaderInset = 0, ...props
     contentContainerStyle={[styles.content, nativeHeaderInset > 0 && { paddingTop: nativeHeaderInset + tokens.space.gutter }, contentContainerStyle]} />;
 }
 
-export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview, contentRef, avoidAndroidKeyboard }: PropsWithChildren<{
+export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview, contentRef, keyboardForm }: PropsWithChildren<{
   title: string; close: () => void; footer?: ReactNode; closeLabel?: string; preview?: boolean;
-  contentRef?: Ref<ComponentRef<typeof ScrollView>>; avoidAndroidKeyboard?: boolean;
+  contentRef?: Ref<ComponentRef<typeof ScrollView>>; keyboardForm?: boolean;
 }>) {
   const { palette } = useAppearance();
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.background }}>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : avoidAndroidKeyboard ? "height" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : keyboardForm ? "height" : undefined}>
       <View style={[styles.detailHeader, { borderBottomColor: palette.border, backgroundColor: palette.surface }]}>
         <Action label={closeLabel} onPress={close} icon={closeLabel === "Close" ? "close" : "back"} kind="icon" />
         <View style={{ flex: 1 }}><Copy variant="title" accessibilityRole="header">{title}</Copy></View>
       </View>
       {preview && <PreviewLabel />}
-      <Content ref={contentRef} keyboardDismissMode="on-drag">{children}</Content>
+      {keyboardForm ? <FormScrollView ref={contentRef} style={styles.formViewport} contentContainerStyle={styles.content}>
+        {children}
+      </FormScrollView> : <Content ref={contentRef} keyboardDismissMode="on-drag">{children}</Content>}
       {footer && <View style={[styles.detailFooter, { borderTopColor: palette.border, backgroundColor: palette.surface }]}>{footer}</View>}
     </KeyboardAvoidingView>
   </SafeAreaView>;
@@ -399,8 +419,9 @@ export function PreviewLabel() {
 }
 
 export type Choice = { id: string; label: string; detail?: string };
-export function SelectionSheet({ title, children, close, initialFocus, restoreFocusTo }: PropsWithChildren<{
+export function SelectionSheet({ title, children, close, initialFocus, restoreFocusTo, keyboardForm, footer }: PropsWithChildren<{
   title: string; close: () => void; initialFocus?: RefObject<NativeView | null>; restoreFocusTo?: RefObject<NativeView | null>;
+  keyboardForm?: boolean; footer?: ReactNode;
 }>) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
@@ -410,7 +431,7 @@ export function SelectionSheet({ title, children, close, initialFocus, restoreFo
   return <Modal transparent animationType="none" onRequestClose={close}
     onShow={() => focusControl(() => initialFocus?.current ?? closeButton.current)}>
     <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end", backgroundColor: palette.scrim }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      behavior={Platform.OS === "ios" ? "padding" : keyboardForm ? "height" : undefined}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
       <SafeAreaView edges={["bottom", "left", "right"]} accessibilityViewIsModal onAccessibilityEscape={close} style={{
         maxHeight: "85%", borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: palette.surface,
@@ -419,7 +440,8 @@ export function SelectionSheet({ title, children, close, initialFocus, restoreFo
           <View style={{ flex: 1 }}><Copy accessibilityRole="header" variant="heading">{title}</Copy></View>
           <Action label="Close" kind="icon" icon="close" onPress={close} controlRef={(view) => { closeButton.current = view; }} />
         </View>
-        {children}
+        <FormFieldFocus.Provider value={null}>{children}</FormFieldFocus.Provider>
+        {footer && <View style={[styles.detailFooter, { borderTopColor: palette.border }]}>{footer}</View>}
       </SafeAreaView>
     </KeyboardAvoidingView>
   </Modal>;
@@ -469,7 +491,7 @@ export function MonthStepper({ label, previous, next, open }: { label: string; p
   const { palette } = useAppearance();
   return <View style={[styles.month, { backgroundColor: palette.surface, borderColor: palette.border }]}>
     <Action label="Previous month" icon="back" kind="icon" disabled={!previous} onPress={previous ?? (() => {})} />
-    <View style={{ flex: 1 }}><Action label={label} kind="selector" onPress={open} /></View>
+    <View style={{ flex: 1 }}><Action label={label} kind="selector" onPress={open} integrated /></View>
     <Action label="Next month" icon="chevron" kind="icon" disabled={!next} onPress={next ?? (() => {})} />
   </View>;
 }
@@ -489,15 +511,18 @@ export const styles = StyleSheet.create({
   action: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.control, minHeight: 48, minWidth: 48,
     paddingHorizontal: 10, paddingVertical: 6, gap: 7, flexDirection: "row", justifyContent: "center", alignItems: "center" },
   selector: { justifyContent: "flex-start", paddingHorizontal: 6, columnGap: 6 },
-  selectorChevron: { width: 16, flexShrink: 0, alignSelf: "center" },
+  selectorIndicator: { width: 16, flexShrink: 0, alignSelf: "center" },
   labelProbe: { position: "absolute", width: 0, height: 0, opacity: 0, overflow: "hidden" },
   labelProbeContent: { position: "absolute", top: 0, left: 0, width: 4096 },
   month: { flexDirection: "row", alignItems: "center", borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   row: { borderTopWidth: StyleSheet.hairlineWidth, minHeight: 48, justifyContent: "center", gap: 4, paddingVertical: 7 },
   rowLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
   rowBody: { flex: 1, minWidth: 0, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 7 },
-  input: { borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 3, paddingVertical: 8, fontSize: 16 },
+  disclosure: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },
+  input: { paddingHorizontal: 10, paddingVertical: 8, fontSize: 16 },
+  inputWell: { borderWidth: 1, borderRadius: tokens.radius.control },
   amountInput: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
+  formViewport: { flex: 1 },
   inspectedAmount: { marginHorizontal: -8 },
   detailHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 4, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   detailFooter: { paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },

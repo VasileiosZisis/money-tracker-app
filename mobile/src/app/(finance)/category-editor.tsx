@@ -215,7 +215,7 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
     </DetailFrame>;
   }
 
-  return <DetailFrame title={baseline ? "Edit category" : "Add category"} close={close} closeLabel="Close" contentRef={contentRef}
+  return <DetailFrame title={baseline ? "Edit category" : "Add category"} close={close} closeLabel="Close" contentRef={contentRef} keyboardForm
     footer={<Action kind="primary" label={scope.savingWrite ? "Saving…" : retrySave ? "Retry save" : baseline ? "Save changes" : "Save category"}
       disabled={!dirty || scope.savingWrite || conflicted || recordedCreation || (pending && !retrySave)} onPress={saveDetails} />}>
     <PendingMutationNotice onRecorded={onRecorded} />

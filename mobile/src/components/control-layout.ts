@@ -1,4 +1,4 @@
-const selectorChromeWidth = 34;
+const selectorChromeWidth = 36;
 export const selectorPairGap = 8;
 
 export function selectorPairWidths(labels: readonly [number, number], width: number, fontScale: number) {

@@ -22,14 +22,31 @@ export function createExpenseRecovery(scopeCache: object | undefined) {
   };
 }
 
+export function expenseErrorsAfterEdit(errors: ExpenseErrors, field: keyof ExpenseDraft, value: ExpenseDraft[keyof ExpenseDraft]) {
+  const next = { ...errors };
+  delete next[field];
+  if (field === "amount" && errors.amount && typeof value === "string") {
+    const invalid = amountError(normalizeAmountEntry(value));
+    if (invalid) next.amount = invalid;
+  }
+  if (field === "type") delete next.categoryId;
+  if (field === "type" || field === "categoryId") delete next.subcategoryId;
+  return next;
+}
+
+function amountError(entered: string) {
+  if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(entered) || !/[1-9]/.test(entered)) {
+    return "Enter an amount above zero, with up to two decimals.";
+  }
+}
+
 export function prepareExpense(draft: ExpenseDraft, accountDate: string): { input: ExpenseInput; errors: ExpenseErrors } {
   const entered = normalizeAmountEntry(draft.amount);
   const localDate = (draft.localDate ?? accountDate).trim();
   const errors: ExpenseErrors = {};
   const [whole, fraction = ""] = entered.split(".");
-  if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(entered) || !/[1-9]/.test(entered)) {
-    errors.amount = "Enter an amount above zero, with up to two decimals.";
-  }
+  const invalidAmount = amountError(entered);
+  if (invalidAmount) errors.amount = invalidAmount;
   const date = new Date(localDate + "T00:00:00Z");
   if (!/^(?!00\d\d)\d{4}-\d{2}-\d{2}$/.test(localDate) || !Number.isFinite(date.getTime()) ||
       date.toISOString().slice(0, 10) !== localDate) {

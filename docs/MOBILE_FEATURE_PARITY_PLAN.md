@@ -186,6 +186,15 @@ TalkBack and VoiceOver, signed iOS rendering, optimized release
 performance, and the published dependency advisory review remain release
 gates. Phase D occurrence management remains a separate milestone.
 
+The owner rated all twelve areas Satisfactory on physical Android at
+`83c181fbb665085c7cb09e94decf39572d95913d`, including responsiveness and
+web/native consistency. C-R01 (responsiveness) and C-V01 (web chart rendering)
+are closed for milestone review. The previous timing evidence and optimized
+release performance gate still apply. The final correction candidate addresses
+C-R02 (stale field validation), C-R03 (keyboard visibility of focused inputs)
+and C-R04 (distinguishing input, selection and disclosure controls). These
+corrections and formal Phase C acceptance await focused owner review.
+
 **Accept when** native and web match on current and historical months,
 including empty data, negative balances, confidence states, pending income,
 and inactive months carried through Total Balance. Adjustment operations

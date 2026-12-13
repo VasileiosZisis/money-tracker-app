@@ -1,26 +1,17 @@
 import { uuid } from "expo";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Alert, Keyboard, View, type ScrollView, type TextInput } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Alert, Keyboard, type TextInput } from "react-native";
 import type { FinanceMutation, FinanceMutationOperation } from "@/auth/account-api";
-import type { Adjustment, AdjustmentInput } from "@/auth/dashboard-contract";
+import type { Adjustment } from "@/auth/dashboard-contract";
 import { Action, Card, Copy, DetailFrame, Feedback, Field, Metric } from "@/components/native-ui";
 import { useBalanceAdjustments } from "@/finance/adjustments-query";
+import { adjustmentFieldOrder, normalizedAdjustmentAmount, revalidateAdjustmentField, validateAdjustmentDraft,
+  type AdjustmentErrors, type AdjustmentField } from "@/finance/adjustment-draft";
 import { useFinance } from "@/finance/finance-context";
 import { adjacentMonth, formatMoney, formatPeriod } from "@/finance/format";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { FinancialSessionMessage } from "@/finance/read-states";
-
-type FieldErrors = Partial<Record<keyof AdjustmentInput, string>>;
-const fieldOrder = ["amount", "effectiveMonth", "note"] as const;
-const amountShape = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
-const monthShape = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
-
-function normalizedAmount(value: string) {
-  if (!amountShape.test(value)) return value;
-  const [whole, fraction = ""] = value.split(".");
-  return whole + "." + fraction.padEnd(2, "0");
-}
 
 function closeEditor() {
   Keyboard.dismiss();
@@ -50,7 +41,7 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   const [amount, setAmount] = useState(record?.amount ?? "");
   const [month, setMonth] = useState(record?.effectiveMonth ?? latestCompletedMonth);
   const [note, setNote] = useState(record?.note ?? "");
-  const [errors, setErrors] = useState<FieldErrors>({});
+  const [errors, setErrors] = useState<AdjustmentErrors>({});
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<Adjustment | null>();
@@ -58,11 +49,8 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   const [recorded, setRecorded] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const submitting = useRef(false);
-  const content = useRef<ComponentRef<typeof ScrollView>>(null);
-  const formTop = useRef(0);
-  const fieldPositions = useRef<Partial<Record<keyof AdjustmentInput, number>>>({});
-  const fields = useRef<Partial<Record<keyof AdjustmentInput, ComponentRef<typeof TextInput> | null>>>({});
-  const input = { amount: normalizedAmount(amount.trim()), effectiveMonth: month, note: note.trim() };
+  const fields = useRef<Partial<Record<AdjustmentField, ComponentRef<typeof TextInput> | null>>>({});
+  const input = { amount: normalizedAdjustmentAmount(amount.trim()), effectiveMonth: month, note: note.trim() };
   const dirty = baseline ? input.amount !== baseline.amount || month !== baseline.effectiveMonth || input.note !== (baseline.note ?? "")
     : Boolean(amount || note || month !== latestCompletedMonth);
   const edit: FinanceMutation = baseline
@@ -74,15 +62,6 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   const retryEdit = scope.canRetryMutation(edit);
   const retryDelete = !!deletion && scope.canRetryMutation(deletion);
   const blocked = Boolean(conflict || recorded || (id && !baseline));
-  useEffect(() => {
-    const first = fieldOrder.find((field) => errors[field]);
-    if (!first || !scope.ready || scope.savingWrite) return;
-    const frame = requestAnimationFrame(() => {
-      content.current?.scrollTo({ y: Math.max(0, formTop.current + (fieldPositions.current[first] ?? 0) - 12) });
-      fields.current[first]?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [errors, scope.ready, scope.savingWrite]);
   const disablePrevention = usePreventRemove(!leaving && (dirty || scope.savingWrite), ({ repeat }) => {
     if (Keyboard.isVisible()) { Keyboard.dismiss(); return; }
     if (submitting.current || scope.savingWrite) return;
@@ -97,6 +76,21 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
     disablePrevention();
     showExpenseNotice(text);
     closeEditor();
+  }
+
+  function showFieldErrors(next: AdjustmentErrors) {
+    setErrors(next);
+    const first = adjustmentFieldOrder.find((field) => next[field]);
+    if (first) requestAnimationFrame(() => fields.current[first]?.focus());
+  }
+
+  function changeField(field: AdjustmentField, value: string) {
+    if (field === "amount") {
+      value = value.replace(",", ".");
+      setAmount(value);
+    } else if (field === "effectiveMonth") setMonth(value);
+    else setNote(value);
+    setErrors((previous) => revalidateAdjustmentField(previous, field, value, account.currentMonth));
   }
 
   function handleRecorded(operation: FinanceMutationOperation, recordedId: string) {
@@ -141,7 +135,9 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
       else if (result.status === "rejected") {
         if (result.error.code === "STALE_RECORD") markConflict("This adjustment changed. Review the current values before resubmitting your draft.");
         else if (result.error.code === "RECORD_NOT_FOUND") markConflict("This adjustment is no longer available.");
-        else if (result.error.fieldErrors && fieldOrder.some((field) => result.error.fieldErrors?.[field])) setErrors(result.error.fieldErrors);
+        else if (result.error.fieldErrors && adjustmentFieldOrder.some((field) => result.error.fieldErrors?.[field])) {
+          showFieldErrors(result.error.fieldErrors);
+        }
         else setMessage("The adjustment wasn’t saved. Try again.");
       } else if (result.status === "uncertain" || result.status === "reconcile") {
         setMessage("The result is unconfirmed. Verify the previous change or retry the exact same submission.");
@@ -156,13 +152,8 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   }
 
   function save() {
-    const invalid: FieldErrors = {};
-    if (!amountShape.test(amount.trim()) || input.amount === "0.00") {
-      invalid.amount = "Enter a positive amount with up to 12 integer digits and 2 decimals.";
-    }
-    if (!monthShape.test(month) || month >= account.currentMonth) invalid.effectiveMonth = "Enter a completed month in YYYY-MM format.";
-    if (note.length > 500) invalid.note = "Note must be 500 characters or fewer.";
-    if (Object.keys(invalid).length) setErrors(invalid);
+    const invalid = validateAdjustmentDraft({ amount, effectiveMonth: month, note }, account.currentMonth);
+    if (Object.keys(invalid).length) showFieldErrors(invalid);
     else void send(edit, baseline ? "Balance adjustment updated." : "Balance adjustment added.");
   }
 
@@ -178,7 +169,7 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
     <FinancialSessionMessage />
   </DetailFrame>;
   return <DetailFrame title={id ? "Edit adjustment" : "Add adjustment"} close={closeEditor} closeLabel="Close"
-    contentRef={content} avoidAndroidKeyboard
+    keyboardForm
     footer={!blocked && <Action label={scope.savingWrite ? "Saving…" : retryEdit ? "Retry same save" : id ? "Save changes" : "Save adjustment"}
       kind="primary" disabled={scope.savingWrite || (id ? !dirty : !amount) || (pending && !retryEdit)} onPress={save} />}>
     <Copy>Enter a positive amount for a completed month. This changes Total Balance only.</Copy>
@@ -186,26 +177,20 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
     {!!message && <Copy accessibilityLiveRegion="polite" tone="destructive">{message}</Copy>}
     {recorded && <Feedback text="The previous addition was recorded. Close this editor to review your adjustments." />}
     {id && !baseline && <Feedback text="This adjustment is no longer available." />}
-    {(!id || baseline) && !recorded && <View onLayout={({ nativeEvent }) => { formTop.current = nativeEvent.layout.y; }}><Card>
-      <View onLayout={({ nativeEvent }) => { fieldPositions.current.amount = nativeEvent.layout.y; }}>
+    {(!id || baseline) && !recorded && <Card>
         <Field label="Amount" amount currency={account.currency} keyboardType="decimal-pad" value={amount} placeholder="0.00"
           inputRef={(input) => { fields.current.amount = input; }} editable={!scope.savingWrite} maxLength={15}
-          error={errors.amount} errorPosition="before" onChangeText={(text) => setAmount(text.replace(",", "."))} />
-      </View>
-      <View onLayout={({ nativeEvent }) => { fieldPositions.current.effectiveMonth = nativeEvent.layout.y; }}>
-        <Field label="Effective month (YYYY-MM)" value={month} onChangeText={setMonth} maxLength={7}
+          error={errors.amount} errorPosition="before" onChangeText={(text) => changeField("amount", text)} />
+        <Field label="Effective month (YYYY-MM)" value={month} onChangeText={(text) => changeField("effectiveMonth", text)} maxLength={7}
           inputRef={(input) => { fields.current.effectiveMonth = input; }} errorPosition="before"
           autoCapitalize="none" autoCorrect={false} editable={!scope.savingWrite} error={errors.effectiveMonth} />
-      </View>
       <Copy variant="small" tone="mutedForeground">Latest completed month is {formatPeriod(latestCompletedMonth)}.</Copy>
-      <View onLayout={({ nativeEvent }) => { fieldPositions.current.note = nativeEvent.layout.y; }}>
-        <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={500}
+        <Field label="Note (optional)" value={note} onChangeText={(text) => changeField("note", text)} maxLength={500}
           inputRef={(input) => { fields.current.note = input; }} errorPosition="before"
           multiline editable={!scope.savingWrite} error={errors.note} />
-      </View>
       {id && <Action label={retryDelete ? "Retry same deletion" : "Delete adjustment"} kind="danger" onPress={confirmDelete}
         disabled={scope.savingWrite || blocked || (pending && !retryDelete)} />}
-    </Card></View>}
+    </Card>}
     {conflict && <Card title="Review current adjustment">
       {latest === undefined ? <Action label={checking ? "Refreshing…" : "Load current adjustment"} disabled={checking}
         onPress={() => void reviewLatest()} />

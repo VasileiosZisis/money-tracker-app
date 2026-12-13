@@ -111,6 +111,8 @@ test("classification selectors reserve more width for subcategories and stack wi
   const widths = selectorPairWidths(normal, 329, 1);
   assert.ok(widths[1] > widths[0]);
   assert.ok(widths[0] + widths[1] + 8 <= 329);
+  assert.deepEqual(selectorPairWidths(normal, 300, 1), [136, 156]);
+  assert.equal(selectorPairWidths(normal, 299, 1), null);
   assert.equal(selectorPairWidths(normal, 275, 1), null);
   assert.equal(selectorPairWidths(normal, 329, 1.45), null);
   assert.equal(selectorPairWidths([100, 182], 329, 1), null);

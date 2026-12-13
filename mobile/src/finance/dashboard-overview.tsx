@@ -1,12 +1,14 @@
-import { memo, useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { memo, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Keyboard, View, type TextInput } from "react-native";
 import type { DashboardBalanceData, DashboardMonthData } from "@/auth/account-api";
 import { balanceRanges, type BalanceRange } from "@/auth/dashboard-contract";
 import { chartMonth, InspectChart } from "@/components/financial-chart";
+import { FormScrollView } from "@/components/form-scroll";
 import {
   Action, Card, Columns, Copy, Field, Metric, Segments, SelectionSheet, usePicker,
 } from "@/components/native-ui";
 import { adjacentMonth, formatMoney, formatPeriod } from "./format";
+import { validateCustomBalanceRange } from "./balance-range-draft";
 
 const balanceSeries = ["Ending balance"] as const;
 const cashflowSeries = ["Actual income", "Actual expenses"] as const;
@@ -27,10 +29,13 @@ export function BalanceRangeControl({ range, setRange, currentMonth, stacked }: 
   const [mode, setMode] = useState<typeof modes[number]>("Months");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [error, setError] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
+  const startField = useRef<ComponentRef<typeof TextInput>>(null);
+  const endField = useRef<ComponentRef<typeof TextInput>>(null);
   const latest = adjacentMonth(currentMonth, -1);
   const latestFullYear = String(Number(currentMonth.slice(0, 4)) - 1).padStart(4, "0");
   const label = balanceRanges.find(([key]) => key === range.balanceRange)?.[1] ?? "All time";
+  const errors = showErrors ? validateCustomBalanceRange(start, end, mode === "Years" ? latestFullYear : latest, mode) : undefined;
 
   function open() {
     picker.open({ title: "Total Balance range", ordered: true, searchable: false, selected: range.balanceRange,
@@ -40,7 +45,7 @@ export function BalanceRangeControl({ range, setRange, currentMonth, stacked }: 
           setMode(range.balanceMode === "years" ? "Years" : "Months");
           setStart(range.balanceStart ?? latest);
           setEnd(range.balanceEnd ?? latest);
-          setError("");
+          setShowErrors(false);
           setCustom(true);
         } else if (preset) setRange({ balanceRange: preset });
       } });
@@ -48,38 +53,35 @@ export function BalanceRangeControl({ range, setRange, currentMonth, stacked }: 
 
   function apply() {
     const years = mode === "Years";
-    const shape = years ? /^(?!0000)\d{4}$/ : /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
-    if (!shape.test(start) || !shape.test(end)) {
-      setError(years ? "Enter both years as YYYY." : "Enter both months as YYYY-MM.");
-    } else if (start > end) {
-      setError("The start must be before or equal to the end.");
-    } else if (end > (years ? latestFullYear : latest)) {
-      setError(years ? "Choose an end year that has finished." : "Choose an end month that has finished.");
-    } else {
-      setRange({ balanceRange: "custom", balanceMode: years ? "years" : "months", balanceStart: start, balanceEnd: end });
-      setCustom(false);
+    const invalid = validateCustomBalanceRange(start, end, years ? latestFullYear : latest, mode);
+    if (invalid.start || invalid.end) {
+      setShowErrors(true);
+      requestAnimationFrame(() => (invalid.start ? startField : endField).current?.focus());
+      return;
     }
+    Keyboard.dismiss();
+    setRange({ balanceRange: "custom", balanceMode: years ? "years" : "months", balanceStart: start, balanceEnd: end });
+    setCustom(false);
   }
 
   return <View style={stacked ? undefined : { width: range.balanceRange === "all-time" ? 108 : 156 }}>
     <Action label={compactRangeLabels[range.balanceRange]} accessibilityLabel={`Total Balance range, ${label}`} kind="selector" onPress={open} />
     {picker.sheet}
-    {custom && <SelectionSheet title="Custom balance range" close={() => setCustom(false)}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12 }}>
+    {custom && <SelectionSheet title="Custom balance range" close={() => setCustom(false)} keyboardForm
+      footer={<Action label="Apply range" kind="primary" onPress={apply} />}>
+      <FormScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Segments label="Custom range unit" options={modes} value={mode} choose={(next) => {
           if (next === mode) return;
           setMode(next);
-          setError("");
+          setShowErrors(false);
           setStart(next === "Years" ? latestFullYear : latest);
           setEnd(next === "Years" ? latestFullYear : latest);
         }} />
         <Field label={mode === "Years" ? "Start year (YYYY)" : "Start month (YYYY-MM)"} value={start}
-          onChangeText={setStart} autoCapitalize="none" autoCorrect={false} maxLength={mode === "Years" ? 4 : 7} />
+          inputRef={startField} error={errors?.start} onChangeText={setStart} autoCapitalize="none" autoCorrect={false} maxLength={mode === "Years" ? 4 : 7} />
         <Field label={mode === "Years" ? "End year (YYYY)" : "End month (YYYY-MM)"} value={end}
-          onChangeText={setEnd} autoCapitalize="none" autoCorrect={false} maxLength={mode === "Years" ? 4 : 7} />
-        {!!error && <Copy tone="destructive" accessibilityLiveRegion="polite">{error}</Copy>}
-        <Action label="Apply range" kind="primary" onPress={apply} />
-      </ScrollView>
+          inputRef={endField} error={errors?.end} onChangeText={setEnd} autoCapitalize="none" autoCorrect={false} maxLength={mode === "Years" ? 4 : 7} />
+      </FormScrollView>
     </SelectionSheet>}
   </View>;
 }
