@@ -176,7 +176,12 @@ daily, 210.00 weekly, 550.00 projected net, and 200.0% planned-income
 realization. An adjustment changes only the completed ledger. The web
 Dashboard and the private native HTTPS route agree on the rich review
 account. Web stale editor verification kept the draft through a deliberate
-revision refresh. Android and iOS JavaScript exports passed. Physical
+revision refresh. On the physical Samsung, the full balance card, month
+selector and Snapshot figure fit at 411dp. The selected drill-down preserved
+the Dashboard on Back, and the adjustment editor kept Save above the open
+Android keyboard and focused the invalid amount. Some measured navigation
+actions remain slower than the suggested performance targets. Android and
+iOS JavaScript exports passed. Physical
 TalkBack and VoiceOver, signed iOS rendering, optimized release
 performance, and the published dependency advisory review remain release
 gates. Phase D occurrence management remains a separate milestone.

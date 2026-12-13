@@ -177,7 +177,8 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   if (!scope.ready) return <DetailFrame title={id ? "Edit adjustment" : "Add adjustment"} close={closeEditor} closeLabel="Close">
     <FinancialSessionMessage />
   </DetailFrame>;
-  return <DetailFrame title={id ? "Edit adjustment" : "Add adjustment"} close={closeEditor} closeLabel="Close" contentRef={content}
+  return <DetailFrame title={id ? "Edit adjustment" : "Add adjustment"} close={closeEditor} closeLabel="Close"
+    contentRef={content} avoidAndroidKeyboard
     footer={!blocked && <Action label={scope.savingWrite ? "Saving…" : retryEdit ? "Retry same save" : id ? "Save changes" : "Save adjustment"}
       kind="primary" disabled={scope.savingWrite || (id ? !dirty : !amount) || (pending && !retryEdit)} onPress={save} />}>
     <Copy>Enter a positive amount for a completed month. This changes Total Balance only.</Copy>
@@ -187,7 +188,7 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
     {id && !baseline && <Feedback text="This adjustment is no longer available." />}
     {(!id || baseline) && !recorded && <View onLayout={({ nativeEvent }) => { formTop.current = nativeEvent.layout.y; }}><Card>
       <View onLayout={({ nativeEvent }) => { fieldPositions.current.amount = nativeEvent.layout.y; }}>
-        <Field label="Amount" amount currency={account.currency} keyboardType="decimal-pad" value={amount}
+        <Field label="Amount" amount currency={account.currency} keyboardType="decimal-pad" value={amount} placeholder="0.00"
           inputRef={(input) => { fields.current.amount = input; }} editable={!scope.savingWrite} maxLength={15}
           error={errors.amount} errorPosition="before" onChangeText={(text) => setAmount(text.replace(",", "."))} />
       </View>

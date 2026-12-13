@@ -136,7 +136,7 @@ tailnet. Prepare the owner data with the guarded Phase B history seed followed
 by [the Phase C owner fixture](../tests/postgres/phase-c-owner-review.sql).
 
 On the phone, open **CashContour Dev**. If the launcher appears, select
-`http://127.0.0.1:8086` after the review host has configured USB forwarding.
+`http://127.0.0.1:8089` after the review host has configured USB forwarding.
 Sign in to the private review account if its session expired. On the web,
 open the private HTTPS review site with the same account. Verify a completed
 period, a filter drill-down, exact chart inspection and an adjustment affecting

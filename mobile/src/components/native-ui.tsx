@@ -373,13 +373,13 @@ export function Content({ contentContainerStyle, nativeHeaderInset = 0, ...props
     contentContainerStyle={[styles.content, nativeHeaderInset > 0 && { paddingTop: nativeHeaderInset + tokens.space.gutter }, contentContainerStyle]} />;
 }
 
-export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview, contentRef }: PropsWithChildren<{
+export function DetailFrame({ title, close, footer, children, closeLabel = "Back", preview, contentRef, avoidAndroidKeyboard }: PropsWithChildren<{
   title: string; close: () => void; footer?: ReactNode; closeLabel?: string; preview?: boolean;
-  contentRef?: Ref<ComponentRef<typeof ScrollView>>;
+  contentRef?: Ref<ComponentRef<typeof ScrollView>>; avoidAndroidKeyboard?: boolean;
 }>) {
   const { palette } = useAppearance();
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.background }}>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : avoidAndroidKeyboard ? "height" : undefined}>
       <View style={[styles.detailHeader, { borderBottomColor: palette.border, backgroundColor: palette.surface }]}>
         <Action label={closeLabel} onPress={close} icon={closeLabel === "Close" ? "close" : "back"} kind="icon" />
         <View style={{ flex: 1 }}><Copy variant="title" accessibilityRole="header">{title}</Copy></View>
