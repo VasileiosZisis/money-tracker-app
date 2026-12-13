@@ -196,6 +196,63 @@ import, starter classifications and planned occurrence writes. The existing
 bounded mobile transaction executor owns bearer/setup rechecks, record changes
 and receipt commits.
 
+### Phase C Dashboard and balance adjustments
+
+`GET /api/v1/dashboard` remains the installed client's current-month actuals
+contract. The additive routes below use the same verified bearer, setup,
+private ingress, and private no-store rules.
+
+| Route | Request and result |
+| --- | --- |
+| `GET /api/v1/dashboard/month` | Optional `month=YYYY-MM` defaults to the current account-local month. Returns the requested and resolved month, local date, currency, month relation, whole-month actuals, exact daily cashflow, ranked expense shares, forecast and confidence, pace, realization, attention, unhandled plans, and the five most recent transactions. |
+| `GET /api/v1/dashboard/balance` | Accepts the web's `balanceRange`, `balanceMode`, `balanceStart`, and `balanceEnd` settings. Returns requested fields, resolved selection and period, earliest activity, most recent completed month, range activity flag, distinct empty reasons, and exact ending, starting, net-change and inspection values. Invalid custom bounds return the actionable validation message and normalize to All time. |
+| `GET /api/v1/balance-adjustments` | No query parameters. Returns owned adjustment rows with exact positive amount, effective month, optional note, timestamps, and opaque edit/delete revision. |
+| `POST /api/v1/balance-adjustments` | Strict JSON `{ amount, effectiveMonth, note? }` and a UUIDv4 `Idempotency-Key`. Returns `201` with `{ id }` when the operation committed or the same key replays. |
+| `PATCH /api/v1/balance-adjustments/:id` | Strict JSON `{ revision, adjustment: { amount, effectiveMonth, note? } }` and the same key rules. Returns `200` with `{ id }`. |
+| `DELETE /api/v1/balance-adjustments/:id` | Strict JSON `{ revision }` and the same key rules. Returns `200` with `{ id }`. |
+
+Amounts are fixed two-decimal strings, without an individual-record maximum
+on aggregates. Pace retains four decimals and percentage shares retain one.
+Current-month expense inspection returns null after the account-local day.
+The income line includes recorded future dates within the current month.
+For a future selected month the chart is zero while whole-month recorded totals
+can include future-dated transactions. Forecast actual inputs retain their
+separate so-far rules. Planned counts, Passed statuses and realization come
+from the shared server calculations. The native month read omits link
+candidates and plan mutations.
+
+Each period read uses a single PostgreSQL statement snapshot with scoped
+category, subcategory, plan, occurrence, and linked-transaction joins. The
+bounded executor revalidates the session and setup and derives the local
+reference date from the locked account time zone and database clock. The web
+uses the same statements and calculation helpers. The independent periods can
+refresh separately. Valid ranges without in-period activity retain the earlier
+balance, and unavailable history remains separate.
+
+The Transactions list accepts `withoutSubcategory=true` to match records
+whose subcategory is absent. It is mutually exclusive with `subcategoryId`
+and can be combined with category, type, and month. New cursors are bound
+to that filter. Existing cursor signatures remain valid when the flag is
+absent. An unavailable related classification is redacted without making
+it a match for the null filter.
+
+Writes reuse the account finance lock, server-owned date check, record
+revision, and durable operation registry. Stale revisions return
+`STALE_RECORD`. Missing or foreign IDs return `RECORD_NOT_FOUND`.
+Invalid values return `VALIDATION_FAILED`, including current and future
+effective months. A valid adjustment is positive, up to 12 integer digits
+and two decimal places. Notes are limited to 500 characters. Adjustment
+mutations affect only Total Balance.
+
+The existing `POST /api/v1/finance/reconcile` accepts the new operation
+values `adjustment.create`, `adjustment.update`, and `adjustment.delete`.
+Record and receipt commit atomically. The original receipt replays even if
+the record later changes or is deleted. Reconciliation of an uncommitted key
+closes that key before a replacement can be sent. The native SecureStore
+marker keeps only operation and key alongside the session credential.
+The exact in-memory input can retry under that key. Previous receipt namespaces
+and hashes retain their existing contract.
+
 ## Ordering and database limits
 
 The trusted source policy for each route must commit before lifecycle work.

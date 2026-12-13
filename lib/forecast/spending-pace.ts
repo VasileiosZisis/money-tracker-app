@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { getDaysInFinancialMonth } from "@/lib/dates/month";
 import { TransactionType } from "@/generated/prisma/enums";
 
 import {
@@ -27,13 +28,6 @@ export type SpendingPaceResult = {
   direction: SpendingPaceDirection;
   monthsUsed: string[];
 };
-
-function getDaysInMonth(monthKey: string) {
-  const year = Number(monthKey.slice(0, 4));
-  const month = Number(monthKey.slice(5, 7));
-
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
 
 export function calculateSpendingPace(
   transactions: readonly ForecastTransactionLike[],
@@ -90,7 +84,7 @@ export function calculateSpendingPace(
       .map((transaction) => transaction.amount),
   );
   const historicalDays = monthsUsed.reduce(
-    (total, monthKey) => total + getDaysInMonth(monthKey),
+    (total, monthKey) => total + getDaysInFinancialMonth(monthKey),
     0,
   );
   const historicalDailyExpense = historicalExpense

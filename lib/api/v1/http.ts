@@ -42,7 +42,7 @@ export function apiNoContent(requestId: string): Response {
 export function apiError(requestId: string, code: ApiErrorCode, options?: {
   retryAfterSeconds?: number;
   bearerChallenge?: boolean;
-  allow?: "GET" | "POST" | "GET, POST" | "GET, PATCH" | "GET, PATCH, DELETE";
+  allow?: "GET" | "POST" | "GET, POST" | "GET, PATCH" | "GET, PATCH, DELETE" | "PATCH, DELETE";
   fieldErrors?: Record<string, string[]>;
 }): Response {
   const { status, message } = errors[code];

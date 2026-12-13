@@ -1,15 +1,16 @@
 import "server-only";
 
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
+import type { MobileTransaction } from "@/lib/auth/mobile/mobile-transaction";
 import { AccountNotFoundError, loadAccountPreferences } from "@/lib/server/account-preferences";
 import { resolveAccountSetup } from "@/lib/server/account-setup";
 import { readCategoryReferences, readMonthlyActuals, readTransactionFilterErrors, readTransactions, type TransactionFilters } from "@/lib/server/financial-reads";
+import { readMobileFinanceWithAccount, type LockedFinancialAccount } from "@/lib/server/mobile-transaction-create";
 
 import { apiData, apiError } from "./http";
 import { requireMobileBearer } from "./mobile-bearer";
 import { decodeTransactionCursor, encodeTransactionCursor, readTransactionCursorKey } from "./transaction-cursor";
 
-type FinancialAccount = { userId: string; currency: string; localDate: string; month: string };
 type Query = ReadonlyMap<string, string>;
 
 function parseQuery(request: Request, keys: readonly string[]): Query | null {
@@ -28,7 +29,7 @@ function parseQuery(request: Request, keys: readonly string[]): Query | null {
   return fields;
 }
 
-function financialGet(keys: readonly string[], read: (id: string, account: FinancialAccount, query: Query) => Promise<Response>) {
+function financialGet(keys: readonly string[], read: (id: string, account: LockedFinancialAccount, query: Query) => Promise<Response>) {
   return async (request: Request) => {
     const auth = await requireMobileBearer(request);
     if (auth.status === "rejected") return auth.response;
@@ -45,6 +46,29 @@ function financialGet(keys: readonly string[], read: (id: string, account: Finan
       return error instanceof AccountNotFoundError
         ? apiError(requestId, "UNAUTHENTICATED", { bearerChallenge: true })
         : apiError(requestId, "TEMPORARILY_UNAVAILABLE");
+    }
+  };
+}
+
+export function boundedFinancialGet(
+  keys: readonly string[],
+  read: (id: string, tx: MobileTransaction, account: LockedFinancialAccount, query: Query) => Promise<Response>,
+) {
+  return async (request: Request) => {
+    const auth = await requireMobileBearer(request);
+    if (auth.status === "rejected") return auth.response;
+    const { requestId } = auth;
+    const query = parseQuery(request, keys);
+    if (!query) return apiError(requestId, "INVALID_REQUEST");
+    const result = await readMobileFinanceWithAccount(auth.identity, auth.accessDigest, async (tx, account) => ({
+      status: "read" as const,
+      response: await read(requestId, tx, account, query),
+    }));
+    switch (result.status) {
+      case "read": return result.response;
+      case "invalid_credential": return apiError(requestId, "UNAUTHENTICATED", { bearerChallenge: true });
+      case "setup_required": return apiError(requestId, "SETUP_REQUIRED");
+      default: return apiError(requestId, "TEMPORARILY_UNAVAILABLE");
     }
   };
 }
@@ -74,7 +98,7 @@ function validId(value: string | undefined) {
 }
 
 export const transactionsGet = financialGet(
-  ["month", "type", "categoryId", "subcategoryId", "limit", "cursor"],
+  ["month", "type", "categoryId", "subcategoryId", "withoutSubcategory", "limit", "cursor"],
   async (id, account, query) => {
     const type = queryType(query);
     const rawLimit = query.get("limit");
@@ -82,10 +106,15 @@ export const transactionsGet = financialGet(
     const month = query.get("month") ?? account.month;
     const categoryId = query.get("categoryId");
     const subcategoryId = query.get("subcategoryId");
+    const rawWithoutSubcategory = query.get("withoutSubcategory");
+    if (rawWithoutSubcategory !== undefined && (rawWithoutSubcategory !== "true" || subcategoryId !== undefined)) {
+      return apiError(id, "INVALID_REQUEST");
+    }
+    const withoutSubcategory: true | undefined = rawWithoutSubcategory === "true" ? true : undefined;
     const cursor = query.get("cursor");
     const limit = rawLimit === undefined ? 25 : Number(rawLimit);
     const key = readTransactionCursorKey();
-    const scope = { userId: account.userId, month, type, categoryId, subcategoryId, limit };
+    const scope = { userId: account.userId, month, type, categoryId, subcategoryId, withoutSubcategory, limit };
     if (!key) return apiError(id, "INTERNAL_ERROR");
     const after = cursor === undefined ? null : decodeTransactionCursor(key, scope, cursor);
     if (cursor !== undefined && (!query.has("month") || !after)) return apiError(id, "INVALID_CURSOR");

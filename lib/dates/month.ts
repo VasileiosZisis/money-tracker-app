@@ -1,5 +1,11 @@
 const YYYY_MM_REGEX = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
+export function getDaysInFinancialMonth(monthKey: string) {
+  const date = new Date(0);
+  date.setUTCFullYear(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7)), 0);
+  return date.getUTCDate();
+}
+
 export function getMonthRange(yyyyMm: string): {
   start: string;
   endExclusive: string;
@@ -30,9 +36,7 @@ export function formatMonthLabel(yyyyMm: string, locale = "en-US"): string {
     return yyyyMm;
   }
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = new Date(Date.UTC(year, month - 1, 1));
+  const date = new Date(yyyyMm + "-01T00:00:00Z");
 
   return new Intl.DateTimeFormat(locale, {
     month: "long",

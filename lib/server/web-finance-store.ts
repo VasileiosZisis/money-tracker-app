@@ -22,6 +22,19 @@ export async function lockWebFinanceWrites(tx: Pick<typeof db, "$queryRawUnsafe"
   await tx.$queryRawUnsafe(financeMutationStatements.lockFinanceWrites[1], userId);
 }
 
+function webFinanceStore(client: Pick<typeof db, "$queryRawUnsafe">): FinanceStore {
+  return {
+    async query<Row extends object>(name: FinanceStatement, values: readonly MobileParameter[] = []) {
+      const rows = await client.$queryRawUnsafe<Row[]>(financeMutationStatements[name][1], ...values);
+      return { rows, rowCount: rows.length };
+    },
+  };
+}
+
+export const webFinanceReader: FinanceStore = {
+  query: (name, values) => webFinanceStore(db).query(name, values),
+};
+
 export function withWebFinanceStore<T>(userId: string, operation: (store: FinanceStore) => Promise<T>) {
   return db.$transaction(async (tx) => {
     await lockWebFinanceWrites(tx, userId);
@@ -31,11 +44,6 @@ export function withWebFinanceStore<T>(userId: string, operation: (store: Financ
     if (!preferences || resolveAccountSetup(preferences).setupStatus !== "COMPLETE") {
       throw new WebFinanceSetupRequired("Complete account setup before opening financial data.");
     }
-    return operation({
-      async query<Row extends object>(name: FinanceStatement, values: readonly MobileParameter[] = []) {
-        const rows = await tx.$queryRawUnsafe<Row[]>(financeMutationStatements[name][1], ...values);
-        return { rows, rowCount: rows.length };
-      },
-    });
+    return operation(webFinanceStore(tx));
   });
 }

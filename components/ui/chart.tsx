@@ -84,12 +84,13 @@ export const ChartTooltip = RechartsPrimitive.Tooltip;
 type ChartTooltipContentProps = React.ComponentProps<typeof RechartsPrimitive.Tooltip> & {
   hideLabel?: boolean;
   labelFormatter?: (label: string | number) => React.ReactNode;
-  valueFormatter?: (value: number, dataKey: string) => string;
+  valueFormatter?: (value: number, dataKey: string, datum?: Record<string, unknown>) => string;
   active?: boolean;
   payload?: Array<{
     dataKey?: string | number;
     value?: number | string | null;
     color?: string;
+    payload?: Record<string, unknown>;
   }>;
   label?: string | number;
 };
@@ -138,7 +139,7 @@ export function ChartTooltipContent({
                 </span>
               </div>
               <span className="font-mono text-xs font-semibold text-foreground">
-                {valueFormatter ? valueFormatter(entryValue, entry.dataKey) : entryValue}
+                {valueFormatter ? valueFormatter(entryValue, entry.dataKey, entry.payload) : entryValue}
               </span>
             </div>
           );

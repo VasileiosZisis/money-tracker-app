@@ -8,6 +8,17 @@ import { defaultDemoSelection } from "@/lib/demo/selection";
 import { transitionDemo } from "@/lib/demo/transitions";
 import { watchWorkspaceDate } from "@/lib/dates/watch-workspace-date";
 import { getAccountDateContext } from "@/lib/dates/time-zone";
+import { formatExactMoney } from "./exact-money";
+
+test("exact dashboard display preserves subunit signs and aggregate cents in both currency positions", () => {
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+  const yen = new Intl.NumberFormat("ja-JP", { style: "currency", currency: "JPY" });
+  assert.equal(formatExactMoney(usd, "-0.05"), "-$0.05");
+  assert.equal(formatExactMoney(usd, "100000000000000.01"), "$100,000,000,000,000.01");
+  assert.equal(formatExactMoney(euro, "-123456789012345.67"), "-123.456.789.012.345,67\u00a0€");
+  assert.equal(formatExactMoney(yen, "25"), "￥25");
+});
 
 test("display formatting preserves signs and nonzero changes below the currency unit", () => {
   const formatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "EUR" });

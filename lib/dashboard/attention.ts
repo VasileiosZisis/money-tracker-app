@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { formatExactMoney } from "@/lib/presentation/exact-money";
 
 import type {
   ForecastConfidence,
@@ -66,6 +67,7 @@ export type BuildDashboardAttentionItemsParams = {
   plannedIncomes: readonly AttentionPlannedIncome[];
   latestTransactionEntry: { createdAt: Date } | null;
   now?: Date;
+  moneyDigits?: number;
 };
 
 const ATTENTION_ITEM_LIMIT = 6;
@@ -73,11 +75,13 @@ const DUE_SOON_DAYS = 3;
 const STALE_TRANSACTION_DAYS = 3;
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 
-function formatDashboardMoney(currency: string, amount: Prisma.Decimal) {
-  return new Intl.NumberFormat(undefined, {
+function formatDashboardMoney(currency: string, amount: Prisma.Decimal, digits?: number) {
+  const formatter = new Intl.NumberFormat(undefined, {
     style: "currency",
     currency,
-  }).format(Number(amount.toString()));
+    ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }),
+  });
+  return formatExactMoney(formatter, amount.toFixed(formatter.resolvedOptions().maximumFractionDigits ?? 2));
 }
 
 function getDaysSinceDate(date: Date, now: Date) {
@@ -90,13 +94,14 @@ export function buildDashboardAttentionItems(
   const isCurrentMonth = params.forecast.monthContext.monthRelation === "current";
   const currentDayOfMonth = params.forecast.monthContext.currentDayOfMonth;
   const now = params.now ?? new Date();
+  const formatMoney = (currency: string, amount: Prisma.Decimal) => formatDashboardMoney(currency, amount, params.moneyDigits);
   const overdueBillItems = params.plannedBills
     .filter((plannedBill) => plannedBill.isActive && plannedBill.status === "overdue")
     .map(
       (plannedBill): DashboardAttentionItem => ({
         type: "OVERDUE_PLANNED_BILL",
         title: `${plannedBill.name} is overdue`,
-        description: `Due day ${plannedBill.dueDayOfMonth} · ${formatDashboardMoney(
+        description: `Due day ${plannedBill.dueDayOfMonth} · ${formatMoney(
           params.currency,
           plannedBill.amount,
         )} still reserved`,
@@ -113,7 +118,7 @@ export function buildDashboardAttentionItems(
           (plannedIncome): DashboardAttentionItem => ({
             type: "OVERDUE_PLANNED_INCOME",
             title: `${plannedIncome.name} is overdue`,
-            description: `Expected day ${plannedIncome.expectedDayOfMonth} · ${formatDashboardMoney(
+            description: `Expected day ${plannedIncome.expectedDayOfMonth} · ${formatMoney(
               params.currency,
               plannedIncome.amount,
             )} still pending`,
@@ -127,7 +132,7 @@ export function buildDashboardAttentionItems(
           {
             type: "NEGATIVE_SAFE_TO_SPEND" as const,
             title: "Safe to spend is negative",
-            description: `Forecast is ${formatDashboardMoney(
+            description: `Forecast is ${formatMoney(
               params.currency,
               params.forecast.safeToSpend.abs(),
             )} above current recorded income.`,
@@ -143,7 +148,7 @@ export function buildDashboardAttentionItems(
       (plannedBill): DashboardAttentionItem => ({
         type: "DUE_TODAY_PLANNED_BILL",
         title: `${plannedBill.name} is due today`,
-        description: `${formatDashboardMoney(
+        description: `${formatMoney(
           params.currency,
           plannedBill.amount,
         )} reserved`,
@@ -160,7 +165,7 @@ export function buildDashboardAttentionItems(
           (plannedIncome): DashboardAttentionItem => ({
             type: "DUE_TODAY_PLANNED_INCOME",
             title: `${plannedIncome.name} is expected today`,
-            description: `${formatDashboardMoney(
+            description: `${formatMoney(
               params.currency,
               plannedIncome.amount,
             )} pending`,
@@ -195,7 +200,7 @@ export function buildDashboardAttentionItems(
                 daysUntilDue === 1
                   ? `${plannedBill.name} is due tomorrow`
                   : `${plannedBill.name} is due in ${daysUntilDue} days`,
-              description: `${formatDashboardMoney(
+              description: `${formatMoney(
                 params.currency,
                 plannedBill.amount,
               )} still reserved`,
@@ -211,7 +216,7 @@ export function buildDashboardAttentionItems(
           {
             type: "NEGATIVE_SAFE_TO_SPEND_WITH_PENDING_INCOME" as const,
             title: "Safe to spend is negative before pending income",
-            description: `${formatDashboardMoney(
+            description: `${formatMoney(
               params.currency,
               params.forecast.pendingPlannedIncome,
             )} is still expected, but not counted as safe to spend until received.`,
@@ -232,10 +237,10 @@ export function buildDashboardAttentionItems(
           {
             type: "ABOVE_USUAL_SPENDING_PACE",
             title: "Spending pace is above usual",
-            description: `By day ${currentDayOfMonth}, variable spending is ${formatDashboardMoney(
+            description: `By day ${currentDayOfMonth}, variable spending is ${formatMoney(
               params.currency,
               spendingPace.variableExpenseSoFar,
-            )} versus approximately ${formatDashboardMoney(
+            )} versus approximately ${formatMoney(
               params.currency,
               spendingPace.historicalExpenseToDate,
             )} at your historical pace—${spendingPace.percentageDifference

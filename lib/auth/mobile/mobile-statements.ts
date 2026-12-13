@@ -1,12 +1,14 @@
 import "server-only";
 
 import { financeMutationStatements } from "@/lib/server/finance-mutation-statements";
+import { dashboardStatements } from "@/lib/server/dashboard-statements";
 
 const clock = "date_trunc('milliseconds', clock_timestamp())";
 
 // Only these statements can run through a mobile transaction callback.
 export const mobileStatements = {
   ...financeMutationStatements,
+  ...dashboardStatements,
   clock: ["SELECT", `SELECT ${clock} AS "now"`],
   // Two-integer advisory keys are separate from the bigint transaction receipt keys.
   lockChallengeCapacity: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock(1128480084, 1)"],
@@ -56,7 +58,7 @@ export const mobileStatements = {
   readRefreshSessionId: ["SELECT", 'SELECT "sessionId" FROM "MobileRefreshCredential" WHERE "tokenDigest" = $1'],
   lockWriteKey: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock($1::bigint)"],
   lockFinancialAccount: ["SELECT", `
-    SELECT u."hasCompletedSetup", u."timeZone"
+    SELECT u."hasCompletedSetup", u."timeZone", u."currency"
     FROM "MobileSession" s JOIN "User" u ON u."id" = s."userId"
     WHERE s."id" = $1 AND u."id" = $2 AND s."accessTokenDigest" = $3
       AND s."revokedAt" IS NULL AND s."accessExpiresAt" > ${clock} AND s."absoluteExpiresAt" > ${clock}

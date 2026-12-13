@@ -1,6 +1,8 @@
 "use client";
 
 import { History, ListRestart, PencilLine, Plus, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 
 import { BalanceAdjustmentFormFields } from "@/components/dashboard/balance-adjustment-form-fields";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +15,7 @@ import {
 } from "@/components/ui/inline-editor";
 import { PageNotice } from "@/components/ui/page-notice";
 import { Separator } from "@/components/ui/separator";
+import type { ActionResult } from "@/lib/actions/result";
 import { cn } from "@/lib/utils";
 
 type BalanceAdjustmentRow = {
@@ -22,6 +25,7 @@ type BalanceAdjustmentRow = {
   formattedAmount: string;
   formattedMonth: string;
   id: string;
+  revision: string;
   note: string | null;
 };
 
@@ -36,8 +40,72 @@ type BalanceAdjustmentCreateDisclosureProps = {
   latestCompletedMonth: string;
   manageHref: string;
   month: string;
-  updateAdjustmentAction: (formData: FormData) => Promise<void>;
+  updateAdjustmentAction: (formData: FormData) => Promise<ActionResult>;
 };
+
+function EditAdjustmentForm({
+  adjustment, month, manageHref, currency, latestCompletedMonth, updateAdjustmentAction, deleteAdjustmentAction,
+}: Pick<BalanceAdjustmentCreateDisclosureProps,
+  "month" | "manageHref" | "currency" | "latestCompletedMonth" | "updateAdjustmentAction" | "deleteAdjustmentAction"
+> & { adjustment: BalanceAdjustmentRow }) {
+  const router = useRouter();
+  const [revision, setRevision] = useState(adjustment.revision);
+  const [error, setError] = useState("");
+  const [saving, startSave] = useTransition();
+  const [refreshing, startRefresh] = useTransition();
+  const changed = revision !== adjustment.revision;
+
+  return <>
+    <Separator />
+    <form className="flex flex-col gap-4" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      setError("");
+      startSave(async () => {
+        const result = await updateAdjustmentAction(data);
+        if (!result.ok) setError(result.error);
+      });
+    }}>
+      <input type="hidden" name="month" value={month} />
+      <input type="hidden" name="id" value={adjustment.id} />
+      <input type="hidden" name="revision" value={revision} />
+      <BalanceAdjustmentFormFields
+        idPrefix={`edit-balance-adjustment-${adjustment.id}`}
+        currency={currency}
+        latestCompletedMonth={latestCompletedMonth}
+        defaultValues={{ amount: adjustment.amount, effectiveMonth: adjustment.effectiveMonth, note: adjustment.note ?? "" }}
+      />
+      {!!error && <div role="alert"><PageNotice variant="error">{error}</PageNotice></div>}
+      {error.startsWith("This adjustment changed.") && !changed &&
+        <Button type="button" variant="outline" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>
+          {refreshing ? "Refreshing…" : "Review current adjustment"}
+        </Button>}
+      {changed && <PageNotice variant="info" title="Current adjustment">
+        <p>{adjustment.formattedAmount} · {adjustment.formattedMonth}</p>
+        {adjustment.note && <p>{adjustment.note}</p>}
+        <Button type="button" variant="outline" onClick={() => { setRevision(adjustment.revision); setError(""); }}>
+          Use current revision and keep draft
+        </Button>
+      </PageNotice>}
+      <div className="flex flex-wrap justify-end gap-3">
+        <InlineEditorLink href={manageHref} editorId="manage" className={buttonVariants({ variant: "outline" })}>
+          Close/Cancel
+        </InlineEditorLink>
+        <Button type="submit" form={`delete-balance-adjustment-${adjustment.id}`} variant="destructive" disabled={saving || changed}>
+          <Trash2 data-icon="inline-start" />
+          Delete adjustment
+        </Button>
+        <Button type="submit" disabled={saving || changed}>{saving ? "Saving…" : "Save changes"}</Button>
+      </div>
+    </form>
+    <form id={`delete-balance-adjustment-${adjustment.id}`} action={deleteAdjustmentAction}
+      onSubmit={(event) => { if (!window.confirm("Delete this adjustment from Total Balance?")) event.preventDefault(); }}>
+      <input type="hidden" name="month" value={month} />
+      <input type="hidden" name="id" value={adjustment.id} />
+      <input type="hidden" name="revision" value={revision} />
+    </form>
+  </>;
+}
 
 function BalanceAdjustmentDisclosureContent({
   addHref,
@@ -197,44 +265,9 @@ function BalanceAdjustmentDisclosureContent({
                     </div>
 
                     <InlineEditorPanel editorId={adjustment.id}>
-                      <>
-                        <Separator />
-                        <form
-                          action={updateAdjustmentAction}
-                          className="flex flex-col gap-4"
-                        >
-                          <input type="hidden" name="month" value={month} />
-                          <input type="hidden" name="id" value={adjustment.id} />
-                          <BalanceAdjustmentFormFields
-                            idPrefix={`edit-balance-adjustment-${adjustment.id}`}
-                            currency={currency}
-                            latestCompletedMonth={latestCompletedMonth}
-                            defaultValues={{
-                              amount: adjustment.amount,
-                              effectiveMonth: adjustment.effectiveMonth,
-                              note: adjustment.note ?? "",
-                            }}
-                          />
-                          <div className="flex flex-wrap justify-end gap-3">
-                            <InlineEditorLink
-                              href={manageHref}
-                              editorId="manage"
-                              className={buttonVariants({ variant: "outline" })}
-                            >
-                              Close/Cancel
-                            </InlineEditorLink>
-                            <Button
-                              type="submit"
-                              formAction={deleteAdjustmentAction}
-                              variant="destructive"
-                            >
-                              <Trash2 data-icon="inline-start" />
-                              Delete adjustment
-                            </Button>
-                            <Button type="submit">Save changes</Button>
-                          </div>
-                        </form>
-                      </>
+                      <EditAdjustmentForm adjustment={adjustment} month={month} manageHref={manageHref}
+                        currency={currency} latestCompletedMonth={latestCompletedMonth}
+                        updateAdjustmentAction={updateAdjustmentAction} deleteAdjustmentAction={deleteAdjustmentAction} />
                     </InlineEditorPanel>
                   </div>
                 ))}

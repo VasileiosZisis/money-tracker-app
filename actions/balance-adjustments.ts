@@ -1,175 +1,66 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-
+import { actionError, actionSuccess, type ActionResult } from "@/lib/actions/result";
+import { deleteBalanceAdjustmentRecord, readBalanceAdjustments, saveBalanceAdjustmentRecord } from "@/lib/server/balance-adjustment-records";
+import { requireWebFinanceAccount, webFinanceReader, WebFinanceSetupRequired, withWebFinanceStore } from "@/lib/server/web-finance-store";
 import {
-  actionError,
-  actionSuccess,
-  type ActionResult,
-} from "@/lib/actions/result";
-import { getAuthenticatedUserPreferences, getUserIdOrThrow } from "@/lib/auth/session";
-import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
-import { db } from "@/lib/db";
-import {
-  createBalanceAdjustmentSchema,
-  deleteBalanceAdjustmentSchema,
-  updateBalanceAdjustmentSchema,
-  type CreateBalanceAdjustmentInput,
-  type DeleteBalanceAdjustmentInput,
-  type UpdateBalanceAdjustmentInput,
+  balanceAdjustmentInputSchema, balanceAdjustmentEditSchema, deleteBalanceAdjustmentSchema,
+  type CreateBalanceAdjustmentInput, type DeleteBalanceAdjustmentInput, type UpdateBalanceAdjustmentInput,
 } from "@/lib/validators/balance-adjustment";
 
-export type BalanceAdjustmentListItem = {
-  id: string;
-  amount: string;
-  effectiveMonth: string;
-  note: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-function getValidationError(message: string | undefined) {
+function validationError(message: string | undefined) {
   return actionError(message ?? "Invalid balance adjustment input.");
 }
 
-function revalidateBalanceAdjustmentPaths() {
-  revalidatePath("/dashboard");
-}
-
-export async function listBalanceAdjustments(): Promise<
-  BalanceAdjustmentListItem[]
-> {
-  const userId = await getUserIdOrThrow();
-
-  const adjustments = await db.balanceAdjustment.findMany({
-    where: { userId },
-    select: {
-      id: true,
-      amount: true,
-      effectiveMonth: true,
-      note: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-    orderBy: [{ effectiveMonth: "desc" }, { createdAt: "desc" }],
-  });
-
-  return adjustments.map((adjustment) => ({
-    ...adjustment,
-    amount: adjustment.amount.toString(),
+export async function listBalanceAdjustments() {
+  const { userId } = await requireWebFinanceAccount();
+  return (await readBalanceAdjustments(webFinanceReader, userId)).map((row) => ({
+    ...row, createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt),
   }));
 }
 
-export async function createBalanceAdjustment(
-  input: CreateBalanceAdjustmentInput,
-): Promise<ActionResult> {
-  const user = await getAuthenticatedUserPreferences();
+export async function createBalanceAdjustment(input: CreateBalanceAdjustmentInput): Promise<ActionResult> {
+  return save(input);
+}
 
-  if (!user.timeZone) {
-    return actionError("Configure your account time zone before adding money.");
-  }
+export async function updateBalanceAdjustment(input: UpdateBalanceAdjustmentInput): Promise<ActionResult> {
+  const parsed = balanceAdjustmentEditSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error.issues[0]?.message);
+  return save(input, parsed.data);
+}
 
-  const parsed = createBalanceAdjustmentSchema(
-    getLocalDateInTimeZone(user.timeZone),
-  ).safeParse(input);
-
-  if (!parsed.success) {
-    return getValidationError(parsed.error.issues[0]?.message);
-  }
-
+async function save(input: CreateBalanceAdjustmentInput, record?: { id: string; revision: string }): Promise<ActionResult> {
+  const parsed = balanceAdjustmentInputSchema.safeParse(input);
+  if (!parsed.success) return validationError(parsed.error.issues[0]?.message);
   try {
-    await db.balanceAdjustment.create({
-      data: {
-        userId: user.userId,
-        amount: parsed.data.amount,
-        effectiveMonth: parsed.data.effectiveMonth,
-        note: parsed.data.note ?? null,
-      },
-    });
-  } catch {
-    return actionError(
-      "Could not save balance adjustment. Please try again.",
-    );
+    const { userId } = await requireWebFinanceAccount();
+    const result = await withWebFinanceStore(userId, (store) => saveBalanceAdjustmentRecord(store, userId, parsed.data, record));
+    if (result.status === "missing") return actionError("Balance adjustment not found.");
+    if (result.status === "stale") return actionError("This adjustment changed. Review the latest values before saving again.");
+    if (result.status === "invalid_month") return actionError("Effective month must be a completed month.");
+    if (result.status === "setup_required") throw new WebFinanceSetupRequired();
+  } catch (error) {
+    if (error instanceof WebFinanceSetupRequired) {
+      return actionError(record ? "Configure your account time zone before editing money." : "Configure your account time zone before adding money.");
+    }
+    return actionError("Could not save balance adjustment. Please try again.");
   }
-
-  revalidateBalanceAdjustmentPaths();
+  revalidatePath("/dashboard");
   return actionSuccess();
 }
 
-export async function updateBalanceAdjustment(
-  input: UpdateBalanceAdjustmentInput,
-): Promise<ActionResult> {
-  const user = await getAuthenticatedUserPreferences();
-
-  if (!user.timeZone) {
-    return actionError("Configure your account time zone before editing money.");
-  }
-
-  const parsed = updateBalanceAdjustmentSchema(
-    getLocalDateInTimeZone(user.timeZone),
-  ).safeParse(input);
-
-  if (!parsed.success) {
-    return getValidationError(parsed.error.issues[0]?.message);
-  }
-
-  let updated: { count: number };
-
-  try {
-    updated = await db.balanceAdjustment.updateMany({
-      where: {
-        id: parsed.data.id,
-        userId: user.userId,
-      },
-      data: {
-        amount: parsed.data.amount,
-        effectiveMonth: parsed.data.effectiveMonth,
-        note: parsed.data.note ?? null,
-      },
-    });
-  } catch {
-    return actionError(
-      "Could not save balance adjustment. Please try again.",
-    );
-  }
-
-  if (updated.count === 0) {
-    return actionError("Balance adjustment not found.");
-  }
-
-  revalidateBalanceAdjustmentPaths();
-  return actionSuccess();
-}
-
-export async function deleteBalanceAdjustment(
-  input: DeleteBalanceAdjustmentInput,
-): Promise<ActionResult> {
-  const userId = await getUserIdOrThrow();
+export async function deleteBalanceAdjustment(input: DeleteBalanceAdjustmentInput): Promise<ActionResult> {
   const parsed = deleteBalanceAdjustmentSchema.safeParse(input);
-
-  if (!parsed.success) {
-    return getValidationError(parsed.error.issues[0]?.message);
-  }
-
-  let deleted: { count: number };
-
+  if (!parsed.success) return validationError(parsed.error.issues[0]?.message);
   try {
-    deleted = await db.balanceAdjustment.deleteMany({
-      where: {
-        id: parsed.data.id,
-        userId,
-      },
-    });
+    const { userId } = await requireWebFinanceAccount();
+    const result = await withWebFinanceStore(userId, (store) => deleteBalanceAdjustmentRecord(store, userId, parsed.data));
+    if (result.status === "missing") return actionError("Balance adjustment not found.");
+    if (result.status === "stale") return actionError("This adjustment changed. Review the latest values before deleting it.");
   } catch {
-    return actionError(
-      "Could not delete balance adjustment. Please try again.",
-    );
+    return actionError("Could not delete balance adjustment. Please try again.");
   }
-
-  if (deleted.count === 0) {
-    return actionError("Balance adjustment not found.");
-  }
-
-  revalidateBalanceAdjustmentPaths();
+  revalidatePath("/dashboard");
   return actionSuccess();
 }

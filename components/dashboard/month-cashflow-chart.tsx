@@ -3,6 +3,7 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 import { useNarrowChartLayout } from "@/components/dashboard/use-narrow-chart-layout";
+import { formatExactMoney } from "@/lib/presentation/exact-money";
 import {
   ChartContainer,
   ChartTooltip,
@@ -17,6 +18,8 @@ type MonthCashflowChartProps = {
     label: string;
     income: number;
     expense: number | null;
+    exactIncome?: string;
+    exactExpense?: string | null;
   }>;
   yAxisMax: number;
 };
@@ -48,6 +51,9 @@ export function MonthCashflowChart({
     currency,
     notation: "compact",
     maximumFractionDigits: 1,
+  });
+  const exactFormatter = new Intl.NumberFormat(undefined, {
+    style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
 
   return (
@@ -86,7 +92,10 @@ export function MonthCashflowChart({
           cursor={false}
           content={
             <ChartTooltipContent
-              valueFormatter={(value) => formatter.format(value)}
+              valueFormatter={(value, dataKey, datum) => {
+                const exact = dataKey === "income" ? datum?.exactIncome : datum?.exactExpense;
+                return typeof exact === "string" ? formatExactMoney(exactFormatter, exact) : formatter.format(value);
+              }}
             />
           }
         />

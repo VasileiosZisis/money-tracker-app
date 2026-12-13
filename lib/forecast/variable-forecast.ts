@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { getDaysInFinancialMonth } from "@/lib/dates/month";
 import { TransactionType } from "@/generated/prisma/enums";
 
 import { filterTransactionsSoFar, type ForecastTransactionLike } from "@/lib/forecast/actuals";
@@ -16,12 +17,6 @@ export type VariableCategoryForecastResult = {
   source: VariableForecastSource;
   excludedCategoryIds: string[];
 };
-
-function getDaysInMonth(monthKey: string) {
-  const year = Number(monthKey.slice(0, 4));
-  const month = Number(monthKey.slice(5, 7));
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
 
 function filterVariableExpenseTransactions(
   transactions: readonly ForecastTransactionLike[],
@@ -83,7 +78,7 @@ export function calculateVariableCategoryForecast(
       historicalTransactions.map((transaction) => transaction.amount),
     );
     const totalHistoricalDays = historicalMonthsUsed.reduce(
-      (totalDays, monthKey) => totalDays + getDaysInMonth(monthKey),
+      (totalDays, monthKey) => totalDays + getDaysInFinancialMonth(monthKey),
       0,
     );
     const averageDailyExpense = totalHistoricalExpense

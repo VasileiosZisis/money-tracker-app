@@ -3,6 +3,9 @@ import "server-only";
 const now = "date_trunc('milliseconds', clock_timestamp() AT TIME ZONE 'UTC')";
 const nextRevision = `GREATEST(${now}, "updatedAt" + interval '1 millisecond')`;
 const utcTimestampFormat = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
+const adjustmentFields = `"id", "amount"::text, "effectiveMonth", "note",
+  to_char("createdAt", ${utcTimestampFormat}) AS "createdAt",
+  to_char("updatedAt", ${utcTimestampFormat}) AS "updatedAt"`;
 const transactionDetails = `
   SELECT t."id", t."type", t."amount"::text, t."localDate", to_char(t."updatedAt", ${utcTimestampFormat}) AS "updatedAt",
     t."categoryId", t."tagId" AS "subcategoryId", t."source", t."note",
@@ -31,6 +34,27 @@ export const webTransactionListStatement = `${transactionDetails}
 
 // Only fixed statements enter either transport. Each caller supplies separate parameters.
 export const financeMutationStatements = {
+  listBalanceAdjustments: ["SELECT", `
+    SELECT ${adjustmentFields} FROM "BalanceAdjustment"
+    WHERE "userId" = $1 ORDER BY "effectiveMonth" DESC, "createdAt" DESC, "id" DESC
+  `],
+  lockBalanceAdjustment: ["SELECT", `
+    SELECT ${adjustmentFields} FROM "BalanceAdjustment" WHERE "userId" = $1 AND "id" = $2 FOR UPDATE
+  `],
+  readBalanceAdjustmentClock: ["SELECT", `
+    SELECT "timeZone", clock_timestamp() AS "now" FROM "User" WHERE "id" = $1
+  `],
+  insertBalanceAdjustment: ["INSERT", `
+    INSERT INTO "BalanceAdjustment" ("userId", "id", "amount", "effectiveMonth", "note", "createdAt", "updatedAt")
+    VALUES ($1, $2, $3::numeric, $4, $5, ${now}, ${now}) RETURNING "id"
+  `],
+  updateBalanceAdjustment: ["UPDATE", `
+    UPDATE "BalanceAdjustment" SET "amount" = $3::numeric, "effectiveMonth" = $4, "note" = $5, "updatedAt" = ${nextRevision}
+    WHERE "userId" = $1 AND "id" = $2 RETURNING "id"
+  `],
+  deleteBalanceAdjustment: ["DELETE", `
+    DELETE FROM "BalanceAdjustment" WHERE "userId" = $1 AND "id" = $2 RETURNING "id"
+  `],
   lockFinanceWrites: ["SELECT", `
     SELECT 1 FROM pg_catalog.pg_advisory_xact_lock(1128480085, pg_catalog.hashtext($1))
   `],

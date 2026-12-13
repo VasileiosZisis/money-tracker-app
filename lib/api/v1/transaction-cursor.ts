@@ -13,9 +13,10 @@ export function readTransactionCursorKey() {
 }
 
 function sign(key: Buffer, scope: CursorScope, payload: string) {
-  const { userId, month, type, categoryId, subcategoryId, limit } = scope;
+  const { userId, month, type, categoryId, subcategoryId, withoutSubcategory, limit } = scope;
   return createHmac("sha256", key)
-    .update(JSON.stringify(["cashcontour:transactions:v1", userId, month, type, categoryId, subcategoryId, limit, payload]))
+    .update(JSON.stringify(["cashcontour:transactions:v1", userId, month, type, categoryId, subcategoryId, limit, payload,
+      ...(withoutSubcategory ? ["withoutSubcategory"] : [])]))
     .digest();
 }
 

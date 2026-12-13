@@ -468,6 +468,20 @@ normalized category uniqueness, archived assignments, rename swaps, removal
 effects, and planned transaction deletion. Its fault hooks return errors before
 commit and suppress the acknowledgement after a real commit. It also checks
 receipt replay, incompatible payloads, key closure and account isolation.
+Run `npm run test:postgres-fixture -- phase-c upgrade` on the same guarded
+upgrade stage. The suite calls the actual Dashboard and adjustment handlers,
+the existing Transactions filter, shared web reads, and web adjustment
+actions. The fixed account clock exposes December 22, 2026 to the Dashboard
+snapshot, then exercises January and the time zones on either side of midnight.
+Fictional transactions produce 3,000.00 income and 1,800.00 expenses, with
+500.00 reserved, 400.00 variable forecast, and 250.00 expected income. Assert
+1,200.00 actual net, 900.00 forecast remaining spend, 300.00 safe to spend,
+30.00 daily, 210.00 weekly, 550.00 projected net, and 200.0% realization.
+Adding a completed-month adjustment changes the ledger by its exact amount
+while the month payload stays equal. The fixture also exercises invalid ranges,
+the zero-crossing ledger, future-dated transactions, foreign relationships,
+and adjustment rollback, lost acknowledgement, stale edits, and receipt replay.
+
 The authentication bridge supplies a fictional web identity. PostgreSQL still
 checks the account settings and records. Production ingress and signed device
 authentication remain separate release checks.

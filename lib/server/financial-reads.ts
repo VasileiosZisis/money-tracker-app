@@ -9,6 +9,7 @@ export type TransactionFilters = {
   type?: "INCOME" | "EXPENSE";
   categoryId?: string;
   subcategoryId?: string;
+  withoutSubcategory?: true;
 };
 
 export type TransactionPosition = { localDate: string; createdAt: Date; id: string };
@@ -63,7 +64,7 @@ export async function readTransactionFilterErrors(userId: string, filters: Trans
 
 export function readTransactions(
   userId: string,
-  { month, type, categoryId, subcategoryId }: TransactionFilters,
+  { month, type, categoryId, subcategoryId, withoutSubcategory }: TransactionFilters,
   page?: { take: number; after: TransactionPosition | null },
 ) {
   const after = page?.after;
@@ -73,7 +74,7 @@ export function readTransactions(
       localDate: transactionMonthDates(month),
       type,
       categoryId,
-      subcategoryId,
+      subcategoryId: withoutSubcategory ? null : subcategoryId,
       // The public DTO includes related names. Fence those relations even for legacy rows.
       ...(page && {
         category: { userId },

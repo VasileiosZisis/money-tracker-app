@@ -15,6 +15,7 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { formatExactMoney } from "@/lib/presentation/exact-money";
 import type { DashboardSpendingCategory } from "@/lib/dashboard/spending-by-category";
 
 type SpendingByCategoryChartProps = {
@@ -38,6 +39,10 @@ const chartColors = [
   "var(--chart-4)",
   "var(--chart-5)",
 ];
+
+function spendingLabel(formatter: Intl.NumberFormat, row: { total: number; exactTotal?: string }) {
+  return row.exactTotal ? formatExactMoney(formatter, row.exactTotal) : formatter.format(row.total);
+}
 
 function getSegmentStyle(index: number) {
   return {
@@ -101,7 +106,7 @@ function StackedSpendingBar({
 
           return (
             <rect
-              key={subcategory.subcategoryId ?? "no-subcategory"}
+              key={subcategory.subcategoryId ?? subcategory.subcategoryName}
               x={segmentX}
               y={y}
               width={Math.max(0, segmentWidth)}
@@ -140,7 +145,7 @@ function StackedSpendingBar({
             textAnchor="end"
             className="fill-foreground font-mono text-[11px] font-semibold"
           >
-            {valueFormatter.format(row.total)}
+            {spendingLabel(valueFormatter, row)}
           </text>
         </>
       ) : (
@@ -150,7 +155,7 @@ function StackedSpendingBar({
           className="fill-foreground font-mono text-[11px] font-semibold"
           dominantBaseline="central"
         >
-          {valueFormatter.format(row.total)}
+          {spendingLabel(valueFormatter, row)}
         </text>
       )}
     </g>
@@ -181,7 +186,7 @@ function SpendingTooltip({
           {row.categoryName}
         </p>
         <p className="font-mono text-sm font-semibold text-foreground">
-          {valueFormatter.format(row.total)}
+          {spendingLabel(valueFormatter, row)}
         </p>
       </div>
       <div className="grid gap-2">
@@ -191,7 +196,7 @@ function SpendingTooltip({
 
           return (
             <div
-              key={subcategory.subcategoryId ?? "no-subcategory"}
+              key={subcategory.subcategoryId ?? subcategory.subcategoryName}
               className="flex items-center justify-between gap-4"
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -208,10 +213,10 @@ function SpendingTooltip({
               </div>
               <div className="flex shrink-0 items-baseline gap-2">
                 <span className="font-mono text-xs font-semibold text-foreground">
-                  {valueFormatter.format(subcategory.total)}
+                  {spendingLabel(valueFormatter, subcategory)}
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
-                  {percentage.toFixed(1)}%
+                  {subcategory.exactShare ?? percentage.toFixed(1)}%
                 </span>
               </div>
             </div>
@@ -233,8 +238,7 @@ export function SpendingByCategoryChart({
     maximumFractionDigits: 0,
   });
   const valueFormatter = new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
+    style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
   const chartHeight = Math.max(
     240,
@@ -309,7 +313,7 @@ export function SpendingByCategoryChart({
         <ul>
           {data.map((category) => (
             <li key={category.categoryId}>
-              {category.categoryName}: {valueFormatter.format(category.total)}
+              {category.categoryName}: {spendingLabel(valueFormatter, category)}
               <ul>
                 {category.subcategories.map((subcategory) => (
                   <li
@@ -319,7 +323,7 @@ export function SpendingByCategoryChart({
                     }
                   >
                     {subcategory.subcategoryName}:{" "}
-                    {valueFormatter.format(subcategory.total)}
+                    {spendingLabel(valueFormatter, subcategory)}
                   </li>
                 ))}
               </ul>

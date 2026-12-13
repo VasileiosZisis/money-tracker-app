@@ -1,8 +1,10 @@
 import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
+import { isPostgresText } from "./postgres-text";
+import { recordRevisionSchema } from "./mobile-finance";
 
-const YYYY_MM_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
-const YYYY_REGEX = /^\d{4}$/;
+const YYYY_MM_REGEX = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
+const YYYY_REGEX = /^(?!0000)\d{4}$/;
 const REFERENCE_DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 function getReferencePeriod(referenceDate: string) {
@@ -13,7 +15,8 @@ function getReferencePeriod(referenceDate: string) {
   const year = Number(referenceDate.slice(0, 4));
   const month = Number(referenceDate.slice(5, 7));
   const day = Number(referenceDate.slice(8, 10));
-  const parsed = new Date(Date.UTC(year, month - 1, day));
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month - 1, day);
 
   if (
     parsed.getUTCFullYear() !== year ||
@@ -58,6 +61,7 @@ const balanceAdjustmentFields = {
     .string()
     .trim()
     .max(500, "Note must be 500 characters or fewer.")
+    .refine(isPostgresText, "Note contains unsupported characters.")
     .optional()
     .transform((value) => (value && value.length > 0 ? value : undefined)),
 };
@@ -72,12 +76,17 @@ export const balanceAdjustmentEffectiveMonthSchema =
 export const balanceAdjustmentNoteSchema = balanceAdjustmentFields.note;
 
 export const balanceAdjustmentInputSchema = z.object(balanceAdjustmentFields);
+export const balanceAdjustmentEditSchema = balanceAdjustmentInputSchema.extend({
+  id: balanceAdjustmentIdSchema, revision: recordRevisionSchema,
+});
+
+export function isCompletedAdjustmentMonth(effectiveMonth: string, referenceDate: string) {
+  return effectiveMonth < getReferencePeriod(referenceDate).currentMonth;
+}
 
 export function createBalanceAdjustmentSchema(referenceDate: string) {
-  const { currentMonth } = getReferencePeriod(referenceDate);
-
   return balanceAdjustmentInputSchema.refine(
-    (value) => value.effectiveMonth < currentMonth,
+    (value) => isCompletedAdjustmentMonth(value.effectiveMonth, referenceDate),
     {
       message: "Effective month must be a completed month.",
       path: ["effectiveMonth"],
@@ -86,11 +95,8 @@ export function createBalanceAdjustmentSchema(referenceDate: string) {
 }
 
 export function updateBalanceAdjustmentSchema(referenceDate: string) {
-  const { currentMonth } = getReferencePeriod(referenceDate);
-
-  return balanceAdjustmentInputSchema
-    .extend({ id: balanceAdjustmentIdSchema })
-    .refine((value) => value.effectiveMonth < currentMonth, {
+  return balanceAdjustmentEditSchema
+    .refine((value) => isCompletedAdjustmentMonth(value.effectiveMonth, referenceDate), {
       message: "Effective month must be a completed month.",
       path: ["effectiveMonth"],
     });
@@ -98,6 +104,7 @@ export function updateBalanceAdjustmentSchema(referenceDate: string) {
 
 export const deleteBalanceAdjustmentSchema = z.object({
   id: balanceAdjustmentIdSchema,
+  revision: recordRevisionSchema,
 });
 
 export const balanceRangePresetSchema = z.enum([

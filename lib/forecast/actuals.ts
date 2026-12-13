@@ -17,7 +17,7 @@ function isTransactionInSelectedMonth(
 ) {
   return (
     transaction.localDate >= monthContext.start &&
-    transaction.localDate < monthContext.endExclusive
+    transaction.localDate.startsWith(monthContext.selectedMonth)
   );
 }
 

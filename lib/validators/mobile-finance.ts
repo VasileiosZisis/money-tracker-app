@@ -36,6 +36,7 @@ export const categoryRecordIdSchema = categoryIdSchema;
 const financeMutationOperations = [
   "transaction.update", "transaction.delete",
   "category.create", "category.update", "category.lifecycle",
+  "adjustment.create", "adjustment.update", "adjustment.delete",
 ] as const;
 export type FinanceWriteOperation = "transaction.create" | typeof financeMutationOperations[number];
 export const reconcileFinanceRequest = z.strictObject({ operation: z.enum(financeMutationOperations) });

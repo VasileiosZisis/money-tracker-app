@@ -7,6 +7,8 @@ import type {
 } from '@/actions/dashboard'
 import { BalanceAdjustmentCreateDisclosure } from '@/components/dashboard/balance-adjustment-create-disclosure'
 import { TotalBalanceChart } from '@/components/dashboard/total-balance-chart'
+import { formatExactMoney } from '@/lib/presentation/exact-money'
+import type { ActionResult } from '@/lib/actions/result'
 import { TotalBalancePeriodControls } from '@/components/dashboard/total-balance-period-controls'
 import { Card, CardContent, WorkspaceCardHeader } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -19,7 +21,7 @@ type TotalBalanceSectionProps = {
   data: DashboardTotalBalanceData
   adjustmentState?: string
   createAdjustmentAction: (formData: FormData) => Promise<void>
-  updateAdjustmentAction: (formData: FormData) => Promise<void>
+  updateAdjustmentAction: (formData: FormData) => Promise<ActionResult>
   deleteAdjustmentAction: (formData: FormData) => Promise<void>
 }
 
@@ -54,7 +56,9 @@ export function TotalBalanceSection ({
 }: TotalBalanceSectionProps) {
   const formatter = new Intl.NumberFormat(undefined, {
     style: 'currency',
-    currency
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
   })
   const summary = data.summary
   const chartData =
@@ -64,12 +68,13 @@ export function TotalBalanceSection ({
           ? summary.startingBalance
           : summary.monthlyBalances[index - 1].endingBalance
 
+      const change = point.endingBalance.minus(previousEndingBalance)
       return {
         month: point.month,
-        endingBalance: Number(point.endingBalance.toString()),
-        balanceChange: Number(
-          point.endingBalance.minus(previousEndingBalance).toString()
-        )
+        endingBalance: point.endingBalance.toNumber(),
+        exactEndingBalance: point.endingBalance.toFixed(2),
+        balanceChange: change.toNumber(),
+        exactBalanceChange: change.toFixed(2)
       }
     }) ?? []
   const closeAdjustmentHref = buildDashboardHref({
@@ -108,9 +113,9 @@ export function TotalBalanceSection ({
           ) : null}
           {summary ? (
             <div className='flex flex-col gap-5'>
-              <SummaryValues primary={{ label: 'Ending balance', value: formatter.format(Number(summary.endingBalance.toString())), tone: summary.endingBalance.lt(0) ? 'danger' : 'default' }} secondary={[
-                { label: 'Starting balance', value: formatter.format(Number(summary.startingBalance.toString())) },
-                { label: 'Net change', value: `${summary.netChange.gt(0) ? '+' : ''}${formatter.format(Number(summary.netChange.toString()))}`, tone: summary.netChange.lt(0) ? 'danger' : summary.netChange.gt(0) ? 'success' : 'default' }
+              <SummaryValues primary={{ label: 'Ending balance', value: formatExactMoney(formatter, summary.endingBalance.toFixed(2)), tone: summary.endingBalance.lt(0) ? 'danger' : 'default' }} secondary={[
+                { label: 'Starting balance', value: formatExactMoney(formatter, summary.startingBalance.toFixed(2)) },
+                { label: 'Net change', value: `${summary.netChange.gt(0) ? '+' : ''}${formatExactMoney(formatter, summary.netChange.toFixed(2))}`, tone: summary.netChange.lt(0) ? 'danger' : summary.netChange.gt(0) ? 'success' : 'default' }
               ]} />
 
               <TotalBalanceChart currency={currency} data={chartData} />
@@ -133,6 +138,7 @@ export function TotalBalanceSection ({
             addHref={addAdjustmentHref}
             adjustments={data.adjustments.map(adjustment => ({
               id: adjustment.id,
+              revision: adjustment.revision,
               amount: adjustment.amount,
               effectiveMonth: adjustment.effectiveMonth,
               editHref: buildDashboardHref({
@@ -140,7 +146,7 @@ export function TotalBalanceSection ({
                 balanceQuery: data.queryParams,
                 balanceAdjustment: adjustment.id
               }),
-              formattedAmount: formatter.format(Number(adjustment.amount)),
+              formattedAmount: formatExactMoney(formatter, adjustment.amount),
               formattedMonth: formatMonthLabel(adjustment.effectiveMonth),
               note: adjustment.note
             }))}

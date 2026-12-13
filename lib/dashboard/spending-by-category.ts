@@ -4,10 +4,13 @@ export type DashboardSpendingCategory = {
   categoryId: string;
   categoryName: string;
   total: number;
+  exactTotal?: string;
   subcategories: Array<{
     subcategoryId: string | null;
     subcategoryName: string;
     total: number;
+    exactTotal?: string;
+    exactShare?: string;
   }>;
 };
 
@@ -16,6 +19,7 @@ export type SpendingBreakdownTransaction = {
   amount: Prisma.Decimal;
   categoryId: string;
   subcategoryId: string | null;
+  subcategoryUnavailable?: boolean;
   category: {
     name: string;
   };
@@ -28,6 +32,7 @@ type SubcategoryBucket = {
   subcategoryId: string | null;
   subcategoryName: string;
   total: Prisma.Decimal;
+  unavailable: boolean;
 };
 
 type CategoryBucket = {
@@ -51,9 +56,9 @@ function compareAmountsThenNames(
     : amountComparison;
 }
 
-export function buildSpendingByCategory(
+export function buildExactSpendingByCategory(
   transactions: SpendingBreakdownTransaction[],
-): DashboardSpendingCategory[] {
+) {
   const categories = new Map<string, CategoryBucket>();
 
   for (const transaction of transactions) {
@@ -75,16 +80,16 @@ export function buildSpendingByCategory(
 
     category.total = category.total.plus(transaction.amount);
 
-    const subcategoryKey =
-      transaction.subcategoryId ?? NO_SUBCATEGORY_KEY;
+    const subcategoryKey = transaction.subcategoryUnavailable ? ":unavailable" : transaction.subcategoryId ?? NO_SUBCATEGORY_KEY;
     let subcategory = category.subcategories.get(subcategoryKey);
 
     if (!subcategory) {
       subcategory = {
         subcategoryId: transaction.subcategoryId,
-        subcategoryName:
-          transaction.subcategory?.name ?? NO_SUBCATEGORY_LABEL,
+        subcategoryName: transaction.subcategoryUnavailable ? "Unavailable subcategory"
+          : transaction.subcategory?.name ?? NO_SUBCATEGORY_LABEL,
         total: new Prisma.Decimal(0),
+        unavailable: transaction.subcategoryUnavailable === true,
       };
       category.subcategories.set(subcategoryKey, subcategory);
     }
@@ -102,7 +107,7 @@ export function buildSpendingByCategory(
     .map((category) => ({
       categoryId: category.categoryId,
       categoryName: category.categoryName,
-      total: Number(category.total.toString()),
+      total: category.total,
       subcategories: Array.from(category.subcategories.values())
         .sort((left, right) =>
           compareAmountsThenNames(
@@ -113,7 +118,31 @@ export function buildSpendingByCategory(
         .map((subcategory) => ({
           subcategoryId: subcategory.subcategoryId,
           subcategoryName: subcategory.subcategoryName,
-          total: Number(subcategory.total.toString()),
+          unavailable: subcategory.unavailable,
+          total: subcategory.total,
         })),
     }));
+}
+
+export function toSpendingChartValues(
+  categories: ReturnType<typeof buildExactSpendingByCategory>,
+  includeExact = false,
+): DashboardSpendingCategory[] {
+  return categories.map((category) => ({
+    ...category,
+    total: category.total.toNumber(),
+    ...(includeExact && { exactTotal: category.total.toFixed(2) }),
+    subcategories: category.subcategories.map(({ subcategoryId, subcategoryName, total }) => ({
+      subcategoryId, subcategoryName,
+      total: total.toNumber(),
+      ...(includeExact && {
+        exactTotal: total.toFixed(2),
+        exactShare: category.total.gt(0) ? total.div(category.total).mul(100).toFixed(1) : "0.0",
+      }),
+    })),
+  }));
+}
+
+export function buildSpendingByCategory(transactions: SpendingBreakdownTransaction[]) {
+  return toSpendingChartValues(buildExactSpendingByCategory(transactions));
 }

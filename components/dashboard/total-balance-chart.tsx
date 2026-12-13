@@ -10,6 +10,7 @@ import {
 } from "recharts";
 
 import { useNarrowChartLayout } from "@/components/dashboard/use-narrow-chart-layout";
+import { formatExactMoney } from "@/lib/presentation/exact-money";
 import {
   ChartContainer,
   ChartTooltip,
@@ -23,6 +24,8 @@ type TotalBalanceChartProps = {
     month: string;
     endingBalance: number;
     balanceChange: number;
+    exactEndingBalance?: string;
+    exactBalanceChange?: string;
   }>;
 };
 
@@ -67,6 +70,8 @@ export function TotalBalanceChart({
   const valueFormatter = new Intl.NumberFormat(undefined, {
     style: "currency",
     currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
 
   return (
@@ -116,10 +121,11 @@ export function TotalBalanceChart({
           content={
             <ChartTooltipContent
               labelFormatter={(label) => formatMonth(String(label), "long")}
-              valueFormatter={(value, dataKey) => {
-                const formattedValue = valueFormatter.format(value);
+              valueFormatter={(value, dataKey, datum) => {
+                const exact = dataKey === "balanceChange" ? datum?.exactBalanceChange : datum?.exactEndingBalance;
+                const formattedValue = typeof exact === "string" ? formatExactMoney(valueFormatter, exact) : valueFormatter.format(value);
 
-                return dataKey === "balanceChange" && value > 0
+                return dataKey === "balanceChange" && (typeof exact === "string" ? exact !== "0.00" && !exact.startsWith("-") : value > 0)
                   ? `+${formattedValue}`
                   : formattedValue;
               }}

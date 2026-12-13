@@ -2,8 +2,9 @@ import "server-only";
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isMobileUserAllowed } from "@/lib/auth/mobile/enablement";
-import { optionalMobileRow, requireSingleMobileWrite, runMobileTransaction } from "@/lib/auth/mobile/lifecycle-store";
+import { optionalMobileRow, readMobileDatabaseTime, requireSingleMobileWrite, runMobileTransaction } from "@/lib/auth/mobile/lifecycle-store";
 import type { MobileTransaction } from "@/lib/auth/mobile/mobile-transaction";
+import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import type { FinanceWriteOperation } from "@/lib/validators/mobile-finance";
 import type { TransactionInput } from "@/lib/validators/transaction";
 import { resolveAccountSetup } from "./account-setup";
@@ -17,20 +18,38 @@ type Saved = { status: "saved"; id: string };
 type SuccessfulWrite = { status: "created" | "replayed"; id: string };
 type ReconcileOutcome = { status: "recorded"; id: string } | { status: "closed" };
 
-async function guardFinance(tx: MobileTransaction, identity: FinancialWriteIdentity, accessDigest: Uint8Array): Promise<GuardFailure | undefined> {
+async function guardFinance(tx: MobileTransaction, identity: FinancialWriteIdentity, accessDigest: Uint8Array) {
   const { userId, sessionId } = identity;
-  if (!isMobileUserAllowed(userId)) return { status: "invalid_credential" };
-  const preferences = optionalMobileRow((await tx.query<Parameters<typeof resolveAccountSetup>[0]>(
+  if (!isMobileUserAllowed(userId)) return { status: "invalid_credential" as const };
+  const preferences = optionalMobileRow((await tx.query<Parameters<typeof resolveAccountSetup>[0] & { currency: string }>(
     "lockFinancialAccount", [sessionId, userId, accessDigest],
   )).rows);
-  if (!preferences) return { status: "invalid_credential" };
-  if (resolveAccountSetup(preferences).setupStatus !== "COMPLETE") return { status: "setup_required" };
+  if (!preferences) return { status: "invalid_credential" as const };
+  const setup = resolveAccountSetup(preferences);
+  if (setup.setupStatus !== "COMPLETE") return { status: "setup_required" as const };
+  return { status: "ready" as const, timeZone: setup.timeZone, currency: preferences.currency };
 }
 
 export function readMobileFinanceRecord<T>(
   identity: FinancialWriteIdentity, accessDigest: Uint8Array, read: (tx: MobileTransaction) => Promise<T>,
 ) {
-  return runMobileTransaction<T | GuardFailure>(async (tx) => await guardFinance(tx, identity, accessDigest) ?? await read(tx));
+  return runMobileTransaction<T | GuardFailure>(async (tx) => {
+    const guard = await guardFinance(tx, identity, accessDigest);
+    return guard.status === "ready" ? read(tx) : guard;
+  });
+}
+
+export type LockedFinancialAccount = { userId: string; currency: string; localDate: string; month: string };
+
+export function readMobileFinanceWithAccount<T>(
+  identity: FinancialWriteIdentity, accessDigest: Uint8Array, read: (tx: MobileTransaction, account: LockedFinancialAccount) => Promise<T>,
+) {
+  return runMobileTransaction<T | GuardFailure>(async (tx) => {
+    const guard = await guardFinance(tx, identity, accessDigest);
+    if (guard.status !== "ready") return guard;
+    const localDate = getLocalDateInTimeZone(guard.timeZone, await readMobileDatabaseTime(tx));
+    return read(tx, { userId: identity.userId, currency: guard.currency, localDate, month: localDate.slice(0, 7) });
+  });
 }
 
 function withMobileWriteScope<T>(
@@ -44,7 +63,7 @@ function withMobileWriteScope<T>(
     // Closing a key or recording its mutation is linearized before checking any mutable input.
     await tx.query("lockWriteKey", [lockId]);
     const guard = await guardFinance(tx, identity, accessDigest);
-    if (guard) return guard;
+    if (guard.status !== "ready") return guard;
     const receipt = optionalMobileRow((await tx.query<Receipt>("readWriteReceipt", scope)).rows);
     if (receipt && !(receipt.requestDigest === null && receipt.transactionId === null) &&
       (!(receipt.requestDigest instanceof Uint8Array) || receipt.requestDigest.length !== 32 || !receipt.transactionId)) {

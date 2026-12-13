@@ -1,4 +1,4 @@
-import { getMonthRange } from "@/lib/dates/month";
+import { getDaysInFinancialMonth, getMonthRange } from "@/lib/dates/month";
 
 export type ForecastMonthRelation = "past" | "current" | "future";
 
@@ -43,7 +43,8 @@ function parseLocalDate(localDate: string) {
   const year = Number(localDate.slice(0, 4));
   const month = Number(localDate.slice(5, 7));
   const day = Number(localDate.slice(8, 10));
-  const parsed = new Date(Date.UTC(year, month - 1, day));
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month - 1, day);
 
   if (
     parsed.getUTCFullYear() !== year ||
@@ -58,14 +59,10 @@ function parseLocalDate(localDate: string) {
 
 function shiftMonthKey(month: string, delta: number) {
   const parsed = parseMonthKey(month);
-  const shifted = new Date(Date.UTC(parsed.year, parsed.month - 1 + delta, 1));
-
-  return `${shifted.getUTCFullYear()}-${padNumber(shifted.getUTCMonth() + 1)}`;
-}
-
-function getDaysInMonth(month: string) {
-  const parsed = parseMonthKey(month);
-  return new Date(Date.UTC(parsed.year, parsed.month, 0)).getUTCDate();
+  const shifted = new Date(0);
+  shifted.setUTCFullYear(parsed.year, parsed.month - 1 + delta, 1);
+  const year = shifted.getUTCFullYear();
+  return year < 1 ? null : `${String(year).padStart(4, "0")}-${padNumber(shifted.getUTCMonth() + 1)}`;
 }
 
 export function buildForecastMonthContext(params: {
@@ -79,7 +76,7 @@ export function buildForecastMonthContext(params: {
   const referenceDate = parseLocalDate(params.referenceDate);
   const referenceMonth = params.referenceDate.slice(0, 7);
   const { start, endExclusive } = getMonthRange(params.selectedMonth);
-  const daysInMonth = getDaysInMonth(params.selectedMonth);
+  const daysInMonth = getDaysInFinancialMonth(params.selectedMonth);
 
   let monthRelation: ForecastMonthRelation = "current";
 
@@ -104,7 +101,7 @@ export function buildForecastMonthContext(params: {
 
   const trailingFullMonths = Array.from({ length: trailingMonthCount }, (_, index) =>
     shiftMonthKey(params.selectedMonth, -(trailingMonthCount - index)),
-  );
+  ).filter((month) => month !== null);
 
   return {
     selectedMonth: params.selectedMonth,

@@ -518,6 +518,18 @@ Dashboard rules:
   supported.
 - calculations stay Decimal-safe on the server; chart numbers are display-only
 
+Phase C web and native Dashboard use the same server-only monthly and
+historical read statements and domain helpers. Monthly totals, series,
+classifications, forecast inputs and planned states are gathered in a single
+statement snapshot. Total Balance uses an independent completed-month snapshot
+grouped in PostgreSQL at exact precision. Native rechecks its bearer and setup
+under the bounded mobile executor and uses the locked account settings and
+database clock. Web retains its authenticated boundary and link candidates.
+Exact inspection and label values use decimal strings. The native adjustment
+operations use the shared finance lock and revisions also used by the web editor,
+with native-only durable receipts. The existing adjustment table and receipt
+storage suffice.
+
 ---
 
 ## Forecast decisions

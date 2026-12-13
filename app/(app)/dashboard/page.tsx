@@ -53,6 +53,7 @@ import { MetricCard, NeedsAttentionSection } from '@/components/dashboard/dashbo
 import { SummaryValues } from '@/components/dashboard/summary-card'
 import { FinancialListItem, FinancialRow } from '@/components/ui/financial-row'
 import { MonthCashflowChart } from '@/components/dashboard/month-cashflow-chart'
+import { formatExactMoney } from '@/lib/presentation/exact-money'
 import { SpendingByCategoryChart } from '@/components/dashboard/spending-by-category-chart'
 import { TotalBalanceSection } from '@/components/dashboard/total-balance-section'
 import { Badge } from '@/components/ui/badge'
@@ -148,7 +149,7 @@ function DashboardMonthFilter ({
 }
 
 function formatMoney (formatter: Intl.NumberFormat, amount: Prisma.Decimal) {
-  return formatter.format(Number(amount.toString()))
+  return formatExactMoney(formatter, amount.toFixed(2))
 }
 
 function formatDailyMoney (formatter: Intl.NumberFormat, amount: Prisma.Decimal) {
@@ -345,20 +346,14 @@ export default async function DashboardPage ({
     const id = String(formData.get('id') ?? '')
     const result = await updateBalanceAdjustment({
       id,
+      revision: String(formData.get('revision') ?? ''),
       amount: String(formData.get('amount') ?? ''),
       effectiveMonth: String(formData.get('effectiveMonth') ?? ''),
       note: String(formData.get('note') ?? '')
     })
 
     if (!result.ok) {
-      redirect(
-        buildDashboardUrl({
-          month,
-          balanceQuery,
-          balanceAdjustment: id,
-          error: result.error
-        })
-      )
+      return result
     }
 
     redirect(
@@ -375,7 +370,7 @@ export default async function DashboardPage ({
 
     const month = String(formData.get('month') ?? '')
     const id = String(formData.get('id') ?? '')
-    const result = await deleteBalanceAdjustment({ id })
+    const result = await deleteBalanceAdjustment({ id, revision: String(formData.get('revision') ?? '') })
 
     if (!result.ok) {
       redirect(
@@ -533,7 +528,9 @@ export default async function DashboardPage ({
 
   const formatter = new Intl.NumberFormat(undefined, {
     style: 'currency',
-    currency: data.currency
+    currency: data.currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
   })
 
   const forecastState = getForecastState(data.forecast)
