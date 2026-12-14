@@ -64,7 +64,7 @@ export function BalanceRangeControl({ range, setRange, currentMonth, stacked }: 
     setCustom(false);
   }
 
-  return <View style={stacked ? undefined : { width: range.balanceRange === "all-time" ? 108 : 156 }}>
+  return <View style={{ width: stacked ? "100%" : range.balanceRange === "all-time" ? 108 : 156 }}>
     <Action label={compactRangeLabels[range.balanceRange]} accessibilityLabel={`Total Balance range, ${label}`} kind="selector" onPress={open} />
     {picker.sheet}
     {custom && <SelectionSheet title="Custom balance range" close={() => setCustom(false)} keyboardForm

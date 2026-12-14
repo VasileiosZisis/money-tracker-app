@@ -190,10 +190,12 @@ The owner rated all twelve areas Satisfactory on physical Android at
 `83c181fbb665085c7cb09e94decf39572d95913d`, including responsiveness and
 web/native consistency. C-R01 (responsiveness) and C-V01 (web chart rendering)
 are closed for milestone review. The previous timing evidence and optimized
-release performance gate still apply. The final correction candidate addresses
-C-R02 (stale field validation), C-R03 (keyboard visibility of focused inputs)
-and C-R04 (distinguishing input, selection and disclosure controls). These
-corrections and formal Phase C acceptance await focused owner review.
+release performance gate still apply. In the focused physical Android
+correction review at `ae10786d0e84853d1492ff9f0bf761f5eb993c5b`, the owner
+rated all seven areas Satisfactory and closed C-R01, C-R02, C-V01, C-R03
+and C-R04 for milestone acceptance. The owner requested C-R05, balanced
+visible padding on compact selectors with the existing touch target. The
+C-R05 candidate and formal Phase C acceptance await owner review.
 
 **Accept when** native and web match on current and historical months,
 including empty data, negative balances, confidence states, pending income,

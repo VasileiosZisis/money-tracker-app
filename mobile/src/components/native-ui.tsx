@@ -76,28 +76,36 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
   const target = useRef<NativeView>(null);
   const { fontScale, width } = useWindowDimensions();
   const selector = kind === "selector";
+  const compactSelector = selector && !fieldLabel && !integrated;
   const row = selector || kind === "sheetRow" || kind === "navigation";
   const stacked = !!fieldLabel && (fontScale > 1.25 || width < 360);
   const understated = kind === "text" || kind === "icon" || kind === "sheetRow" || integrated;
   const tone = kind === "primary" ? "primaryForeground" : kind === "danger" ? "destructive" :
     selected || kind === "text" ? "primary" : "foreground";
+  const surface = {
+    borderColor: selected ? palette.primary : palette.border,
+    borderWidth: understated ? 0 : selector ? 1 : StyleSheet.hairlineWidth,
+    backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : selector && !integrated ? palette.surface : undefined,
+  };
+  const content = <>
+    {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
+    {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
+    {kind !== "icon" && <Copy variant="label" tone={tone}
+      style={[{ textAlign: labelAlign ?? (row ? "left" : "center"), flex: row && !compactSelector ? 1 : undefined, flexShrink: 1, minWidth: 0 },
+        compactSelector && styles.compactSelectorLabel]}>{label}</Copy>}
+    {(selector || kind === "navigation") && <View style={styles.selectorIndicator}>
+      <NativeIcon name={selector ? "select" : "chevron"} color={palette.mutedForeground} size={16} />
+    </View>}
+  </>;
   return <Pressable ref={(view) => {
     target.current = view;
     controlRef?.(view);
   }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, label].join(", ") : label)} accessibilityState={{ disabled, selected }} disabled={disabled}
-    onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [styles.action, {
-      borderColor: selected ? palette.primary : palette.border,
-      borderWidth: understated ? 0 : selector ? 1 : StyleSheet.hairlineWidth, opacity: disabled ? 0.46 : pressed ? 0.72 : 1,
-      backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : selector && !integrated ? palette.surface : undefined,
-      alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined,
-    }, row && styles.selector, stacked && { flexWrap: "wrap" }]}>
-    {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
-    {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
-    {kind !== "icon" && <Copy variant="label" tone={tone}
-      style={{ textAlign: labelAlign ?? (row ? "left" : "center"), flex: row ? 1 : undefined, flexShrink: 1, minWidth: 0 }}>{label}</Copy>}
-    {(selector || kind === "navigation") && <View style={styles.selectorIndicator}>
-      <NativeIcon name={selector ? "select" : "chevron"} color={palette.mutedForeground} size={16} />
-    </View>}
+    onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [
+      compactSelector ? styles.compactSelectorTarget : [styles.action, surface, row && styles.selector, stacked && { flexWrap: "wrap" }],
+      { opacity: disabled ? 0.46 : pressed ? 0.72 : 1, alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined },
+    ]}>
+    {compactSelector ? <View style={[styles.selector, styles.compactSelectorSurface, surface]}>{content}</View> : content}
   </Pressable>;
 }
 
@@ -519,6 +527,9 @@ export const styles = StyleSheet.create({
   action: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.control, minHeight: 48, minWidth: 48,
     paddingHorizontal: 10, paddingVertical: 6, gap: 7, flexDirection: "row", justifyContent: "center", alignItems: "center" },
   selector: { justifyContent: "flex-start", paddingHorizontal: 6, columnGap: 6 },
+  compactSelectorTarget: { minWidth: 48, minHeight: 48, justifyContent: "center" },
+  compactSelectorSurface: { flexDirection: "row", alignItems: "center", borderRadius: tokens.radius.control, paddingVertical: 6 },
+  compactSelectorLabel: { flexGrow: 1, includeFontPadding: false, textAlignVertical: "center" },
   selectorIndicator: { width: 16, flexShrink: 0, alignSelf: "center" },
   labelProbe: { position: "absolute", width: 0, height: 0, opacity: 0, overflow: "hidden" },
   labelProbeContent: { position: "absolute", top: 0, left: 0, width: 4096 },
