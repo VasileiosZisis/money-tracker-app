@@ -11,10 +11,11 @@ The final physical Android review of `b2a56f3` then recorded all eight
 checklist items as satisfactory, with no additional visual or interaction
 issues reported. The owner approved the conditional **View full amount**
 accessibility fallback. The owner formally accepted Phase A at
-`a015d644349548d662abda388a68285bff5923fb` and authorized Phase B. Phase B is
-implemented on `mobile-dev` and awaits owner acceptance. The accepted
-verification deferrals and release gates listed in
-the native design specification remain in effect.
+`a015d644349548d662abda388a68285bff5923fb` and authorized Phase B. The owner
+formally accepted Phase B at `e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca` and
+Phase C at `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on `mobile-dev`.
+Phase D awaits explicit owner authorization. The established verification
+deferrals and release gates remain in effect.
 
 ## Objective and baseline
 
@@ -158,8 +159,9 @@ once with a clear recovery path.
 
 ### C — Financial dashboard
 
-**Status** — Implemented on `mobile-dev` and awaiting formal owner
-acceptance. The owner authorized Phase C from accepted Phase B revision
+**Status** — Formally accepted by the owner on December 14, 2026, at
+implementation revision `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on
+`mobile-dev`. Phase C builds on the accepted Phase B revision
 `e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca`.
 
 Dashboard now loads the independent completed-month ledger and
@@ -181,28 +183,41 @@ selector and Snapshot figure fit at 411dp. The selected drill-down preserved
 the Dashboard on Back, and the adjustment editor kept Save above the open
 Android keyboard and focused the invalid amount. Some measured navigation
 actions remain slower than the suggested performance targets. Android and
-iOS JavaScript exports passed. Physical
-TalkBack and VoiceOver, signed iOS rendering, optimized release
-performance, and the published dependency advisory review remain release
-gates. Phase D occurrence management remains a separate milestone.
+iOS JavaScript exports passed.
 
-The owner rated all twelve areas Satisfactory on physical Android at
-`83c181fbb665085c7cb09e94decf39572d95913d`, including responsiveness and
-web/native consistency. C-R01 (responsiveness) and C-V01 (web chart rendering)
-are closed for milestone review. The previous timing evidence and optimized
-release performance gate still apply. In the focused physical Android
-correction review at `ae10786d0e84853d1492ff9f0bf761f5eb993c5b`, the owner
-rated all seven areas Satisfactory and closed C-R01, C-R02, C-V01, C-R03
-and C-R04 for milestone acceptance. The owner requested C-R05, balanced
-visible padding on compact selectors with the existing touch target. The
-C-R05 candidate and formal Phase C acceptance await owner review.
+| Owner review | Reviewed implementation | Result |
+|---|---|---|
+| Original functional review on physical Android | `83c181fbb665085c7cb09e94decf39572d95913d` | 12/12 Satisfactory, including responsiveness and web/native consistency |
+| Focused corrections on physical Android | `ae10786d0e84853d1492ff9f0bf761f5eb993c5b` | 7/7 Satisfactory |
+| Final C-R05 selector spacing inspection on physical Android | `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` | 4/4 Satisfactory |
 
-**Accept when** native and web match on current and historical months,
-including empty data, negative balances, confidence states, pending income,
-and inactive months carried through Total Balance. Adjustment operations
-affect only that ledger.
+The owner reported no additional observations. The independent ChatGPT review
+recommended formal acceptance and identified no remaining milestone blockers.
+All six findings are closed for milestone acceptance.
+
+The acceptance criteria covered web and native parity for current and
+historical months, including empty data, negative balances, confidence states,
+pending income and inactive months carried through Total Balance. Adjustment
+operations affect only the completed-month ledger.
+
+| Finding | Closure |
+|---|---|
+| C-R01 — Responsiveness | The original physical owner review rated responsiveness Satisfactory. The timing evidence and signed-build performance gate still apply. |
+| C-R02 — Stale validation messages | Correcting a field clears or revalidates its own message while preserving feedback on other fields. |
+| C-V01 — Web chart rendering verification | The owner verified the rendered web charts and web/native consistency in the original review. |
+| C-R03 — Keyboard obstruction | The shared form viewport keeps focused fields and primary actions reachable. The focused review covered multiline editing, focus changes and draft retention with Android Back. |
+| C-R04 — Control styling distinction | The focused review confirmed distinct editable inputs, outlined selectors and inline disclosure controls. |
+| C-R05 — Balanced selector padding | The final inspection confirmed balanced visible padding within a separate 48dp touch target, including long labels and enlarged text. [Native design convention](MOBILE_DESIGN_SPEC.md#34-approved-shared-component-variants-11-december-refinement) |
+
+Physical TalkBack and VoiceOver, signed physical iOS rendering, optimized
+signed-release performance, and [dependency advisory review](MOBILE_DEPENDENCY_ADVISORIES.md)
+remain release gates. The [existing mobile release gates](MOBILE_IMPLEMENTATION_PLAN.md#open-decisions-and-verification-gates),
+including fresh EAS upload-archive inspection, remain in force. Production
+release and Phase D each require separate owner authorization.
 
 ### D — Planning
+
+**Status** — Planned. Explicit owner authorization is pending.
 
 Add bill and income forms and monthly occurrence handling. Keep both template
 types distinct in shared operations while exposing a coherent Planning

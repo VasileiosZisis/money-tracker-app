@@ -796,19 +796,20 @@ detail, editing and deletion, and category and subcategory management. History
 keeps archived assignments and independent classification filtering. A
 transaction draft can open category management and return with the draft
 preserved. Category edits apply staged subcategory changes together.
-Interrupted writes can be verified before sending any replacement. Phase B is
-at the owner-review gate on the development branch. [Active native plan](MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
+Interrupted writes can be verified before sending any replacement. The owner
+formally accepted Phase B on the development branch. [Phase B acceptance](MOBILE_FEATURE_PARITY_PLAN.md#b--transactions-and-category-management)
 
 ### Native Phase C development milestone
 
-The Phase C candidate provides a live Dashboard with independent
+The Phase C development implementation provides a live Dashboard with independent
 completed-ledger and monthly selection, exact chart inspection, forecast
 and pace, Needs Attention, read-only planned summaries, and navigation to
 real transactions. Positive completed-month adjustments affect only Total
 Balance. Existing adjustment editors use record revisions, and native
-writes also support durable reconciliation. The candidate awaits formal
-owner acceptance. The production Android pilot keeps its existing API
-contract.
+writes also support durable reconciliation. The owner formally accepted
+implementation revision `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on
+`mobile-dev` on December 14, 2026. The production Android pilot keeps its
+existing API contract. [Phase C review history and release gates](MOBILE_FEATURE_PARITY_PLAN.md#c--financial-dashboard)
 
 ## Open Roadmap
 
