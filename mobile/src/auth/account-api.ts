@@ -1,4 +1,8 @@
 import type { fetch } from "expo/fetch";
+import type {
+  MonthlyPlan, MonthlyPlanQuery, Plan, PlanCandidate, PlanCandidateQuery, PlanDetailQuery,
+  PlanMutation, PlanStatus, Template, TemplateQuery,
+} from "./planning-contract";
 import { balanceRanges, type Adjustment, type AdjustmentInput, type BalanceRange } from "./dashboard-contract";
 
 export type AccountPreferences = {
@@ -35,6 +39,7 @@ export type ExpenseInput = {
   subcategoryId: string | null; source: string | null; note: string | null;
 };
 export type FinanceMutation =
+  | PlanMutation
   | { operation: "transaction.update"; id: string; revision: string; input: ExpenseInput }
   | { operation: "transaction.delete"; id: string; revision: string }
   | { operation: "category.create"; input: { name: string; type: TransactionType; subcategoryNames: string[] } }
@@ -63,7 +68,7 @@ type ErrorCode = typeof errorCodes[number] | "NETWORK" | "INVALID_RESPONSE";
 export class AccountApiError extends Error {
   constructor(
     readonly code: ErrorCode, readonly status?: number, readonly retryAfterSeconds?: number,
-    readonly fieldErrors?: Partial<Record<keyof ExpenseInput | "name" | "transaction" | "renamed" | "added" | "removed" | "subcategoryNames" | "effectiveMonth", string>>,
+    readonly fieldErrors?: Partial<Record<keyof ExpenseInput | "name" | "transaction" | "renamed" | "added" | "removed" | "subcategoryNames" | "effectiveMonth" | "day", string>>,
   ) {
     super(code);
   }
@@ -74,7 +79,7 @@ function expenseFields(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return messages;
   const fields = value as Record<string, unknown>;
   for (const field of ["type", "amount", "localDate", "categoryId", "subcategoryId", "source", "note",
-    "name", "transaction", "renamed", "added", "removed", "subcategoryNames", "effectiveMonth"] as const) {
+    "name", "transaction", "renamed", "added", "removed", "subcategoryNames", "effectiveMonth", "day"] as const) {
     const list = fields[field];
     if (Array.isArray(list) && typeof list[0] === "string" && list[0].length <= 180) messages[field] = list[0];
   }
@@ -166,6 +171,74 @@ function categoryRef(value: unknown): CategoryRef {
 
 function category(value: unknown): Category {
   return { ...categoryRef(value), subcategories: array(object(value).subcategories).map(subcategory) };
+}
+
+function nullableString(value: unknown) {
+  return value === null ? null : string(value);
+}
+
+function planBoolean(value: unknown) {
+  if (typeof value !== "boolean") throw new AccountApiError("INVALID_RESPONSE");
+  return value;
+}
+
+function planInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    throw new AccountApiError("INVALID_RESPONSE");
+  }
+  return value;
+}
+
+function planPage<T>(value: unknown, parse: (value: unknown) => T) {
+  const page = object(value);
+  return { currency: string(page.currency, currencyFormat), items: array(page.items).map(parse),
+    snapshotRevision: string(page.snapshotRevision, revisionFormat),
+    nextPage: page.nextPage === null ? null : planInteger(page.nextPage, 1) };
+}
+
+function plan(value: unknown): Plan {
+  const row = object(value);
+  if (row.type !== "BILL" && row.type !== "INCOME") throw new AccountApiError("INVALID_RESPONSE");
+  return {
+    id: string(row.id, recordIdFormat), type: row.type, amount: string(row.amount, positiveMoneyFormat),
+    day: planInteger(row.day, 1, 28), name: string(row.name), isActive: planBoolean(row.isActive),
+    category: categoryRef(row.category), subcategory: row.subcategory === null ? null : subcategory(row.subcategory),
+    source: nullableString(row.source), note: nullableString(row.note), revision: string(row.revision, revisionFormat),
+  };
+}
+
+function planTemplate(value: unknown): Template {
+  const row = object(value);
+  return { ...plan(row), occurrenceCount: planInteger(row.occurrenceCount, 0), lifecycleRevision: string(row.lifecycleRevision, revisionFormat) };
+}
+
+function planOccurrence(value: unknown): MonthlyPlan["occurrence"] {
+  if (value === null) return null;
+  const row = object(value);
+  const { origin } = row;
+  if (origin !== null && origin !== "LINKED" && origin !== "GENERATED") throw new AccountApiError("INVALID_RESPONSE");
+  const actual = row.transaction === null ? null : object(row.transaction);
+  return { id: string(row.id, recordIdFormat), origin, transaction: actual && {
+    id: string(actual.id, recordIdFormat), amount: string(actual.amount, positiveMoneyFormat),
+    localDate: string(actual.localDate, dateFormat), category: nullableString(actual.category),
+    subcategory: nullableString(actual.subcategory), source: nullableString(actual.source), note: nullableString(actual.note),
+  } };
+}
+
+function monthlyPlan(value: unknown): MonthlyPlan {
+  const row = object(value);
+  const status = string(row.status, /^(upcoming|due-today|overdue|passed|paid|received|skipped|unavailable)$/) as PlanStatus;
+  return { ...plan(row), status, month: string(row.month, monthFormat), scheduledDate: string(row.scheduledDate, dateFormat),
+    defaultActualDate: string(row.defaultActualDate, dateFormat), monthRevision: string(row.monthRevision, revisionFormat),
+    canHandle: planBoolean(row.canHandle), canUndo: planBoolean(row.canUndo), occurrence: planOccurrence(row.occurrence) };
+}
+
+function planCandidate(value: unknown): PlanCandidate {
+  const row = object(value);
+  return { id: string(row.id, recordIdFormat), amount: string(row.amount, positiveMoneyFormat),
+    localDate: string(row.localDate, dateFormat), source: nullableString(row.source), category: string(row.category),
+    subcategory: nullableString(row.subcategory), revision: string(row.revision, revisionFormat),
+    sameAmount: planBoolean(row.sameAmount), sameCategory: planBoolean(row.sameCategory), sameSubcategory: planBoolean(row.sameSubcategory) };
 }
 
 function transaction(value: unknown): Transaction {
@@ -285,7 +358,10 @@ function dashboardMonth(value: unknown) {
     attention: array(data.attention).map((value) => {
       const row = object(value);
       return { type: string(row.type), title: string(row.title), description: string(row.description),
-        tone: choice(row.tone, ["danger", "warning", "info", "success"]) };
+        tone: choice(row.tone, ["danger", "warning", "info", "success"]),
+        plan: row.plan === undefined ? undefined : {
+          type: choice(object(row.plan).type, ["BILL", "INCOME"]), id: string(object(row.plan).id, recordIdFormat),
+        } };
     }),
     plannedBills: pendingPlans(data.plannedBills), plannedIncome: pendingPlans(data.plannedIncome),
     recent: array(data.recent).map((value) => {
@@ -422,6 +498,22 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     let method = "POST";
     let status = 200;
     switch (input.operation) {
+      case "plan.create":
+        status = 201;
+        // The plan operations share one versioned transport.
+        path = "planned";
+        body = input;
+        break;
+      case "plan.update":
+      case "plan.lifecycle":
+      case "plan.delete":
+      case "plan.generate":
+      case "plan.link":
+      case "plan.skip":
+      case "plan.undo":
+        path = "planned";
+        body = input;
+        break;
       case "transaction.update":
         path = recordPath("transactions", input.id);
         method = "PATCH";
@@ -493,6 +585,27 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     },
     async dashboardBalance(range: BalanceRange, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return dashboardBalance(await request(withQuery("dashboard/balance", range), signal, undefined, accessToken, sessionSignal));
+    },
+    async plannedMonth(query: MonthlyPlanQuery, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const row = object(await request(withQuery("planned", query), signal, undefined, token, sessionSignal));
+      if (row.month !== query.month) throw new AccountApiError("INVALID_RESPONSE");
+      return { ...planPage(row, monthlyPlan), pendingBills: string(row.pendingBills, positiveMoneyFormat),
+        pendingIncome: string(row.pendingIncome, positiveMoneyFormat) };
+    },
+    async planTemplates(query: TemplateQuery, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const row = await request(withQuery("planned", { view: "templates", ...query }), signal, undefined, token, sessionSignal);
+      return planPage(row, planTemplate);
+    },
+    async plannedItem(query: PlanDetailQuery, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const row = object(await request(withQuery("planned", query), signal, undefined, token, sessionSignal));
+      const item = monthlyPlan(row.item);
+      if (item.id !== query.id || item.type !== query.type || item.month !== query.month) throw new AccountApiError("INVALID_RESPONSE");
+      return { currency: string(row.currency, currencyFormat), item };
+    },
+    async planCandidates(query: PlanCandidateQuery, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const row = object(await request(withQuery("planned", { view: "candidates", ...query }), signal, undefined, token, sessionSignal));
+      return { currency: string(row.currency, currencyFormat), items: array(row.items).map(planCandidate),
+        nextCursor: row.nextCursor === null ? null : string(row.nextCursor, /^[\w-]{1,1400}\.[\w-]{43}$/) };
     },
     async adjustments(accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return adjustments(await request("balance-adjustments", signal, undefined, accessToken, sessionSignal));

@@ -36,6 +36,7 @@ import {
 import { PlannedBillFormFields } from "@/app/(app)/planned/planned-bill-form-fields";
 import { PlannedIncomeFormFields } from "@/app/(app)/planned-income/planned-income-form-fields";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmPlanButton } from "@/components/dashboard/confirm-plan-button";
 import {
   Card,
   CardContent,
@@ -238,6 +239,7 @@ export default async function PlannedPage({
     const id = String(formData.get("id") ?? "");
     const result = await updatePlannedBill({
       id,
+      revision: String(formData.get("revision") ?? ""),
       name: String(formData.get("name") ?? ""),
       source: String(formData.get("source") ?? ""),
       note: String(formData.get("note") ?? ""),
@@ -270,6 +272,7 @@ export default async function PlannedPage({
     const id = String(formData.get("id") ?? "");
     const result = await updatePlannedIncome({
       id,
+      revision: String(formData.get("revision") ?? ""),
       name: String(formData.get("name") ?? ""),
       source: String(formData.get("source") ?? ""),
       note: String(formData.get("note") ?? ""),
@@ -300,7 +303,7 @@ export default async function PlannedPage({
     "use server";
 
     const lifecycleChange = getPlannedItemLifecycleChange("bill", formData);
-    const result = await togglePlannedBillActive(lifecycleChange.input);
+    const result = await togglePlannedBillActive({ ...lifecycleChange.input, revision: String(formData.get("lifecycleRevision") ?? "") });
 
     if (!result.ok) {
       redirect(
@@ -321,7 +324,7 @@ export default async function PlannedPage({
     "use server";
 
     const lifecycleChange = getPlannedItemLifecycleChange("income", formData);
-    const result = await togglePlannedIncomeActive(lifecycleChange.input);
+    const result = await togglePlannedIncomeActive({ ...lifecycleChange.input, revision: String(formData.get("lifecycleRevision") ?? "") });
 
     if (!result.ok) {
       redirect(
@@ -341,7 +344,7 @@ export default async function PlannedPage({
   async function deletePlannedBillAction(formData: FormData) {
     "use server";
 
-    const result = await deletePlannedBill(String(formData.get("id") ?? ""));
+    const result = await deletePlannedBill(String(formData.get("id") ?? ""), String(formData.get("lifecycleRevision") ?? ""));
 
     if (!result.ok) {
       redirect(
@@ -362,7 +365,7 @@ export default async function PlannedPage({
     "use server";
 
     const result = await deletePlannedIncome(
-      String(formData.get("id") ?? ""),
+      String(formData.get("id") ?? ""), String(formData.get("lifecycleRevision") ?? ""),
     );
 
     if (!result.ok) {
@@ -512,6 +515,8 @@ export default async function PlannedPage({
                                   name="id"
                                   value={plannedBill.id}
                                 />
+                                <input type="hidden" name="revision" value={plannedBill.revision} />
+                                <input type="hidden" name="lifecycleRevision" value={plannedBill.lifecycleRevision} />
                                 <input
                                   type="hidden"
                                   name="isActive"
@@ -551,7 +556,7 @@ export default async function PlannedPage({
                                   >
                                     Close/Cancel
                                   </InlineEditorLink>
-                                  <Button
+                                  <ConfirmPlanButton confirmation="Delete this recurring plan and its monthly occurrences? Generated and linked actual transactions are kept."
                                     type="submit"
                                     formAction={deletePlannedBillAction}
                                     formNoValidate
@@ -559,8 +564,10 @@ export default async function PlannedPage({
                                   >
                                     <Trash2 />
                                     Delete bill
-                                  </Button>
-                                  <Button
+                                  </ConfirmPlanButton>
+                                  <ConfirmPlanButton confirmation={plannedBill.isActive
+                                    ? "Deactivate this plan and remove it from active monthly planning totals? Existing occurrences and transactions are kept."
+                                    : "Activate this plan and include it in active monthly planning totals? Existing occurrences and transactions are kept."}
                                     type="submit"
                                     formAction={togglePlannedBillAction}
                                     formNoValidate
@@ -571,7 +578,7 @@ export default async function PlannedPage({
                                     {plannedBill.isActive
                                       ? "Deactivate"
                                       : "Activate"}
-                                  </Button>
+                                  </ConfirmPlanButton>
                                   <Button type="submit">Save changes</Button>
                                 </div>
                               </form>
@@ -623,6 +630,8 @@ export default async function PlannedPage({
                                 name="id"
                                 value={plannedIncome.id}
                               />
+                              <input type="hidden" name="revision" value={plannedIncome.revision} />
+                              <input type="hidden" name="lifecycleRevision" value={plannedIncome.lifecycleRevision} />
                               <input
                                 type="hidden"
                                 name="isActive"
@@ -662,7 +671,7 @@ export default async function PlannedPage({
                                 >
                                   Close/Cancel
                                 </InlineEditorLink>
-                                <Button
+                                <ConfirmPlanButton confirmation="Delete this recurring plan and its monthly occurrences? Generated and linked actual transactions are kept."
                                   type="submit"
                                   formAction={deletePlannedIncomeAction}
                                   formNoValidate
@@ -670,8 +679,10 @@ export default async function PlannedPage({
                                 >
                                   <Trash2 />
                                   Delete income
-                                </Button>
-                                <Button
+                                </ConfirmPlanButton>
+                                <ConfirmPlanButton confirmation={plannedIncome.isActive
+                                    ? "Deactivate this plan and remove it from active monthly planning totals? Existing occurrences and transactions are kept."
+                                    : "Activate this plan and include it in active monthly planning totals? Existing occurrences and transactions are kept."}
                                   type="submit"
                                   formAction={togglePlannedIncomeAction}
                                   formNoValidate
@@ -682,7 +693,7 @@ export default async function PlannedPage({
                                   {plannedIncome.isActive
                                     ? "Deactivate"
                                     : "Activate"}
-                                </Button>
+                                </ConfirmPlanButton>
                                 <Button type="submit">Save changes</Button>
                               </div>
                             </form>

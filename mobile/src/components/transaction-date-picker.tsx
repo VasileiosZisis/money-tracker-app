@@ -3,14 +3,14 @@ import { View, useWindowDimensions } from "react-native";
 import { adjacentMonth, formatLocalDate, formatPeriod } from "@/finance/format";
 import { Action, Content, Copy, MonthStepper, SelectionSheet, usePicker } from "./native-ui";
 
-export function TransactionDatePicker({ date, choose, today, close, allowedMonths }: {
-  date: string; choose: (value: string) => void; today: string; close: () => void; allowedMonths?: readonly string[];
+export function TransactionDatePicker({ date, choose, today, close, allowedMonths, restrictToAllowedMonths }: {
+  date: string; choose: (value: string) => void; today: string; close: () => void; allowedMonths?: readonly string[]; restrictToAllowedMonths?: boolean;
 }) {
   const [month, setMonth] = useState(date.slice(0, 7));
   const { width, fontScale } = useWindowDimensions();
   const picker = usePicker();
   const grid = width >= 392 && fontScale <= 1.15;
-  const months = new Set([month, today.slice(0, 7), date.slice(0, 7), ...(allowedMonths ?? [])]);
+  const months = new Set(restrictToAllowedMonths ? allowedMonths : [month, today.slice(0, 7), date.slice(0, 7), ...(allowedMonths ?? [])]);
   if (!allowedMonths) {
     for (let offset = -12; offset <= 12; offset++) months.add(adjacentMonth(month, offset));
   }
@@ -20,7 +20,7 @@ export function TransactionDatePicker({ date, choose, today, close, allowedMonth
   const dayCount = new Date(Date.UTC(year, part, 0)).getUTCDate();
   const offset = (new Date(Date.UTC(year, part - 1, 1)).getUTCDay() + 6) % 7;
   return <SelectionSheet title="Transaction date" close={close}><Content>
-    <Action label="Use today" kind="text" onPress={() => choose(today)} />
+    {months.has(today.slice(0, 7)) && <Action label="Use today" kind="text" onPress={() => choose(today)} />}
     <MonthStepper label={formatPeriod(month)}
       previous={previous !== month && months.has(previous) ? () => setMonth(previous) : undefined}
       next={next !== month && months.has(next) ? () => setMonth(next) : undefined}

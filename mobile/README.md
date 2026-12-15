@@ -149,6 +149,21 @@ The owner may compare the optimized local JavaScript session with the Phase B
 measurements on the same development APK. Physical TalkBack, VoiceOver,
 signed iOS and optimized release verification remain release gates. [Phase C API contract](../docs/MOBILE_AUTH_API.md#phase-c-dashboard-and-balance-adjustments)
 
+## Phase D physical Android review
+
+Reuse the existing Phase C private review environment and CashContour Dev
+package. Apply the [Phase D seed](../tests/postgres/phase-d-owner-review.sql)
+to a newly reconstructed, guarded Phase B and C owner fixture. Use the same
+fictional account in the private web workspace and the development APK.
+Use the optimized Metro command and approved USB forwarding from the earlier
+review. Keep the synthetic design-preview flag unset in this environment.
+
+Compare the Monthly and Manage plans views, both financial types, and the
+effect on Dashboard and Transactions against the shared web account. Check
+generated, linked and skipped undo, template deletion with retained actuals,
+and refresh after changing an open confirmation in the other client. Review
+the [Phase D API contract](../docs/MOBILE_AUTH_API.md#phase-d-planned).
+
 ## Run locally
 
 Use Node.js LTS (22.13 or newer) and npm. From the repository root:

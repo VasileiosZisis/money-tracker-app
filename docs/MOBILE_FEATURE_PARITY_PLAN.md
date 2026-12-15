@@ -14,7 +14,7 @@ accessibility fallback. The owner formally accepted Phase A at
 `a015d644349548d662abda388a68285bff5923fb` and authorized Phase B. The owner
 formally accepted Phase B at `e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca` and
 Phase C at `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on `mobile-dev`.
-Phase D awaits explicit owner authorization. The established verification
+The owner authorized Phase D implementation from the accepted Phase C baseline. The established verification
 deferrals and release gates remain in effect.
 
 ## Objective and baseline
@@ -213,11 +213,11 @@ Physical TalkBack and VoiceOver, signed physical iOS rendering, optimized
 signed-release performance, and [dependency advisory review](MOBILE_DEPENDENCY_ADVISORIES.md)
 remain release gates. The [existing mobile release gates](MOBILE_IMPLEMENTATION_PLAN.md#open-decisions-and-verification-gates),
 including fresh EAS upload-archive inspection, remain in force. Production
-release and Phase D each require separate owner authorization.
+release requires separate owner authorization.
 
 ### D — Planning
 
-**Status** — Planned. Explicit owner authorization is pending.
+**Status** — Implementation authorized on `mobile-dev` from `7fbabe6c16cbcf7a1d0898eac14cc6af1e2e6566`. Owner acceptance and production release remain separate.
 
 Add bill and income forms and monthly occurrence handling. Keep both template
 types distinct in shared operations while exposing a coherent Planning

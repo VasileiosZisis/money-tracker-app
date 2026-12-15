@@ -29,3 +29,24 @@ export function getGeneratedTransactionMetadata(
     note: occurrenceNote ?? plannedItem.note,
   };
 }
+
+export function getPlanMonthlyStatus(
+  month: string, localDate: string, day: number, status: "PAID" | "RECEIVED" | "SKIPPED" | null,
+) {
+  if (status === "PAID") return "paid";
+  if (status === "RECEIVED") return "received";
+  if (status === "SKIPPED") return "skipped";
+  const currentMonth = localDate.slice(0, 7);
+  if (month < currentMonth) return "passed";
+  const scheduled = getPlanScheduledDate(month, day);
+  if (scheduled < localDate) return "overdue";
+  return scheduled === localDate ? "due-today" : "upcoming";
+}
+
+export function getPlanScheduledDate(month: string, day: number) {
+  return `${month}-${String(day).padStart(2, "0")}`;
+}
+
+export function getPlanDefaultActualDate(month: string, localDate: string, day: number) {
+  return localDate.startsWith(month + "-") ? localDate : getPlanScheduledDate(month, day);
+}

@@ -4,6 +4,7 @@ import { AccountApiError, type AccountApi, type AccountPreferences, type Expense
 import type { requestGoogleIdToken } from "./google-sign-in";
 import type { PendingExpense, PendingMutation, StoredExpenseSession, StoredMutationSession } from "./session-storage";
 import type { BalanceRange } from "./dashboard-contract";
+import type { MonthlyPlanQuery, PlanCandidateQuery, PlanDetailQuery, TemplateQuery } from "./planning-contract";
 
 type Store = {
   read(): Promise<string | StoredExpenseSession | StoredMutationSession | null>;
@@ -173,6 +174,18 @@ export function createAccountSession(
     publish({ account: null, accessExpiresAt: null });
   }
 
+  function clearDraftOnSetupLoss(lifecycle: Lifecycle) {
+    lifecycle.writeAttempt = null;
+    const pending = lifecycle.pendingWrite;
+    if (!mutationMarker(pending) || !pending.payload) return;
+    const receiptIdentity = { key: pending.key, operation: pending.operation };
+    lifecycle.pendingWrite = receiptIdentity;
+    void queueStorage(async () => {
+      if (current !== lifecycle || lifecycle.pendingWrite !== receiptIdentity || !lifecycle.refreshToken) return;
+      await storeCredential(lifecycle.refreshToken, receiptIdentity);
+    }).catch(() => {});
+  }
+
   function revalidate(manual = false) {
     const lifecycle = current;
     if (!lifecycle || snapshot.phase !== "session") return Promise.resolve();
@@ -227,11 +240,13 @@ export function createAccountSession(
         } else {
           if (account.setupStatus === "COMPLETE") {
             lifecycle.lastComplete = account;
-          } else if (lifecycle.lastComplete) {
-            lifecycle.privacyRevision++;
-            lifecycle.lastComplete = null;
-            lifecycle.writeAttempt = null;
-            lifecycle.cache.removeQueries({ queryKey: ["finance"] });
+          } else {
+            clearDraftOnSetupLoss(lifecycle);
+            if (lifecycle.lastComplete) {
+              lifecycle.privacyRevision++;
+              lifecycle.lastComplete = null;
+              lifecycle.cache.removeQueries({ queryKey: ["finance"] });
+            }
           }
           publish({ account, accessExpiresAt, busy: false });
         }
@@ -258,7 +273,7 @@ export function createAccountSession(
       return lifecycle.reading ?? Promise.resolve();
     }
     const pending = lifecycle.reading;
-    if (needsSetup) lifecycle.writeAttempt = null;
+    if (needsSetup) clearDraftOnSetupLoss(lifecycle);
     else lifecycle.tokens = null;
     hideAccount(lifecycle);
     lifecycle.recovering = (async () => {
@@ -331,13 +346,18 @@ export function createAccountSession(
     });
   }
 
+  function retryablePayload(lifecycle: Lifecycle) {
+    const marker = lifecycle.pendingWrite;
+    return lifecycle.writeAttempt?.serialized ?? (mutationMarker(marker) ? marker.payload : undefined);
+  }
+
   async function saveWrite(
     lifecycle: Lifecycle, serialized: string, newMarker: () => PendingWrite, dispatch: DispatchWrite,
   ): Promise<WriteResult> {
     assertCurrent(lifecycle);
     if (lifecycle.savingWrite) return { status: "busy" };
     const previous = lifecycle.pendingWrite;
-    if (previous && lifecycle.writeAttempt?.serialized !== serialized) return { status: "reconcile" };
+    if (previous && retryablePayload(lifecycle) !== serialized) return { status: "reconcile" };
     if (snapshot.account?.setupStatus !== "COMPLETE") return { status: "unavailable" };
 
     lifecycle.savingWrite = true;
@@ -396,6 +416,18 @@ export function createAccountSession(
   }
 
   function invalidateAfterWrite(lifecycle: Lifecycle, marker: PendingWrite) {
+    if (mutationMarker(marker) && marker.operation.startsWith("plan.")) {
+      void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "planned"] }).catch(() => {});
+      void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "dashboard", "month"] }).catch(() => {});
+      if (["plan.generate", "plan.undo", "plan.link", "plan.delete", "plan.update"].includes(marker.operation)) {
+        void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "transactions"] }).catch(() => {});
+        void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "transaction-detail"] }).catch(() => {});
+      }
+      if (marker.operation === "plan.generate" || marker.operation === "plan.undo") {
+        void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "dashboard", "balance"] }).catch(() => {});
+      }
+      return;
+    }
     if (mutationMarker(marker) && marker.operation.startsWith("adjustment.")) {
       void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "dashboard", "balance"] }).catch(() => {});
       void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "adjustments"] }).catch(() => {});
@@ -407,7 +439,8 @@ export function createAccountSession(
   function saveMutation(lifecycle: Lifecycle, input: FinanceMutation, newKey: () => string) {
     const serialized = JSON.stringify(input);
     const payload: FinanceMutation = JSON.parse(serialized);
-    return saveWrite(lifecycle, serialized, () => ({ key: newKey(), operation: payload.operation }),
+    return saveWrite(lifecycle, serialized, () => ({ key: newKey(), operation: payload.operation,
+      ...(payload.operation.startsWith("plan.") ? { payload: serialized } : {}) }),
       (key, token, signal) => api.mutation(payload, key, token, signal));
   }
 
@@ -451,9 +484,17 @@ export function createAccountSession(
       canRetryExpense: (input: ExpenseInput) => lifecycle.writeAttempt?.serialized === JSON.stringify(input),
       saveExpense: (input: ExpenseInput, newKey: () => string) => saveExpense(lifecycle, input, newKey),
       reconcileExpense: (marker: PendingExpense) => reconcileWrite(lifecycle, marker),
-      canRetryMutation: (input: FinanceMutation) => lifecycle.writeAttempt?.serialized === JSON.stringify(input),
+      canRetryMutation: (input: FinanceMutation) => retryablePayload(lifecycle) === JSON.stringify(input),
       saveMutation: (input: FinanceMutation, newKey: () => string) => saveMutation(lifecycle, input, newKey),
       reconcileMutation: (marker: PendingMutation) => reconcileWrite(lifecycle, marker),
+      plannedMonth: (query: MonthlyPlanQuery, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.plannedMonth(query, token, lifecycle.abort.signal, signal), signal),
+      planTemplates: (query: TemplateQuery, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.planTemplates(query, token, lifecycle.abort.signal, signal), signal),
+      plannedItem: (query: PlanDetailQuery, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.plannedItem(query, token, lifecycle.abort.signal, signal), signal),
+      planCandidates: (query: PlanCandidateQuery, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.planCandidates(query, token, lifecycle.abort.signal, signal), signal),
       dashboard: (signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.dashboard(token, lifecycle.abort.signal, signal), signal),
       dashboardMonth: (month: string, signal?: AbortSignal) =>

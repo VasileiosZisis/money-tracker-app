@@ -811,6 +811,22 @@ implementation revision `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on
 `mobile-dev` on December 14, 2026. The production Android pilot keeps its
 existing API contract. [Phase C review history and release gates](MOBILE_FEATURE_PARITY_PLAN.md#c--financial-dashboard)
 
+### Native Phase D development milestone
+
+The Phase D checkout adds Monthly and Manage plans in the Planned workspace.
+Both financial types support recurring templates, explicit generation and
+linking, monthly skip, and origin-aware undo. Dashboard plan rows and
+applicable Needs Attention entries open the same monthly details. Whole-month
+pending totals remain visible when the list is filtered. Historical handled
+occurrences remain available for inactive templates. The current recurring
+amount and the actual transaction amount are labeled separately.
+
+Template deletion removes its monthly occurrence records and keeps existing
+actual transactions. Shared web and native revisions protect confirmations
+when the plan, selected month, candidate or associated transaction changes.
+The owner review and release decisions remain open.
+[Phase D acceptance](MOBILE_FEATURE_PARITY_PLAN.md#d--planning)
+
 ## Open Roadmap
 
 The [roadmap](ROADMAP.md) tracks open product ideas. The

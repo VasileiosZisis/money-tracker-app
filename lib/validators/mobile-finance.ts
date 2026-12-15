@@ -37,6 +37,7 @@ const financeMutationOperations = [
   "transaction.update", "transaction.delete",
   "category.create", "category.update", "category.lifecycle",
   "adjustment.create", "adjustment.update", "adjustment.delete",
+  "plan.create", "plan.update", "plan.lifecycle", "plan.delete", "plan.generate", "plan.link", "plan.skip", "plan.undo",
 ] as const;
 export type FinanceWriteOperation = "transaction.create" | typeof financeMutationOperations[number];
 export const reconcileFinanceRequest = z.strictObject({ operation: z.enum(financeMutationOperations) });

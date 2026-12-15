@@ -253,6 +253,63 @@ marker keeps only operation and key alongside the session credential.
 The exact in-memory input can retry under that key. Previous receipt namespaces
 and hashes retain their existing contract.
 
+### Phase D Planned
+
+Phase D adds bearer-protected `GET /api/v1/planned` and
+`POST /api/v1/planned`. The same setup, write-rate limits, bounded transaction
+executor and account lock apply. The existing production-client routes and
+receipt operations retain their original contracts.
+
+| GET query | Result |
+| --- | --- |
+| `view=monthly&month=YYYY-MM` | `{ currency, month, pendingBills, pendingIncome, items, nextPage }`. Optional `type=BILL\|INCOME`, `showHandled=false`, and zero-based `page`. Defaults to the account-local current month with handled items visible. |
+| `view=monthly&type=BILL\|INCOME&id=…&month=YYYY-MM` | `{ currency, item }` with the current template, scheduled and default actual dates, status, occurrence origin, linked/generated actual when available, eligibility and `monthRevision`. |
+| `view=templates` | `{ currency, items, nextPage }`. Optional `type`, `active=true\|false` and `page`. Include `type` and `id` to read one template. Each item has `revision`, `lifecycleRevision` and `occurrenceCount`. |
+| `view=candidates&type=…&id=…&month=…&revision=…` | `{ currency, items, nextCursor }`. Send `monthRevision` as `revision`. Continue with the returned `cursor` under the same plan and month. Each candidate has its own `revision` and the three descriptive matching hints. |
+
+Monthly and template list continuations send the first response’s
+`snapshotRevision` as `snapshot` along with the next `page`. A changed list
+returns `STALE_RECORD` so clients can restart from the first page.
+Monthly pending totals share the item snapshot and are independent of type,
+visibility and page. Completed months have zero pending reserves and income.
+An active historical unhandled plan displays Passed. An existing handled
+occurrence can appear for an inactive template. Amounts are exact decimal
+strings. The recurring amount is the template's current amount. A handled
+actual amount comes from its real transaction.
+
+POST sends one command with the existing `Idempotency-Key` header and a
+`type` of `BILL` or `INCOME`. Each command returns `{ id }` in the standard
+success envelope. Creation returns 201, and other commands return 200. The ID
+identifies the resulting template or monthly occurrence. Undo returns the ID
+of the occurrence that was removed.
+
+| `operation` | Additional fields |
+| --- | --- |
+| `plan.create` | `input` |
+| `plan.update` | `id`, template `revision`, `input` |
+| `plan.lifecycle` | `id`, `lifecycleRevision` sent as `revision`, `active` |
+| `plan.delete` | `id`, `lifecycleRevision` sent as `revision` |
+| `plan.generate` | `id`, `month`, `monthRevision` sent as `revision`, `amount`, `localDate`, optional `note` |
+| `plan.link` | `id`, `month`, `monthRevision` sent as `revision`, `transactionId`, `candidateRevision` |
+| `plan.skip`, `plan.undo` | `id`, `month`, `monthRevision` sent as `revision` |
+
+`input` has `name`, exact string `amount`, integer `day` (1…28),
+`categoryId`, and optional `subcategoryId`, `source` and `note`. The
+maximum amount is `999999999999.99`. The actual date must fall inside the
+selected month. The established web workflow permits historical and future
+handling. Generation inherits classification and Source, and uses the
+occurrence Note when supplied or the recurring Note otherwise. Link changes
+monthly handling without changing actuals. Template deletion cascades to its
+occurrences while preserving generated and linked actual transactions.
+
+Changed revisions return `STALE_RECORD`. Reconciliation uses
+`POST /api/v1/finance/reconcile` with the same operation and key. Successful
+receipts survive later record edits or removal. Closing an unresolved key
+rejects later submissions under that key. The secure account session envelope
+records the normalized plan command before dispatch, and a pending operation
+blocks other financial submissions until an exact same-key retry or explicit
+reconciliation resolves it.
+
 ## Ordering and database limits
 
 The trusted source policy for each route must commit before lifecycle work.

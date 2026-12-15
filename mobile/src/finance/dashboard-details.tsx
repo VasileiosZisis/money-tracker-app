@@ -1,3 +1,5 @@
+import { openPlan } from "./planned-workspace";
+import { useFinance } from "./finance-context";
 import { router } from "expo-router";
 import { memo, useMemo, useState } from "react";
 import { View } from "react-native";
@@ -96,20 +98,21 @@ export const PlanningForecast = memo(function PlanningForecast({ data }: { data:
   </Card>;
 });
 
-export const NeedsAttention = memo(function NeedsAttention({ items }: { items: DashboardMonthData["attention"] }) {
+export const NeedsAttention = memo(function NeedsAttention({ items, month }: { items: DashboardMonthData["attention"]; month: string }) {
   return <Card title="Needs Attention">
     {items.length === 0 && <StatusLine text="Nothing needs attention for this month." tone="success" />}
-    {items.map(({ type, title, description, tone }, index) => <Card inset key={type + index}>
+    {items.map(({ type, title, description, tone, plan }, index) => <Card inset key={type + index}>
       <StatusLine text={title} tone={tone === "danger" ? "destructive" : tone === "info" ? "mutedForeground" : tone} />
       <Copy variant="small">{description}</Copy>
+      {plan && <Action label="View planned item" kind="text" onPress={() => openPlan(plan.type, plan.id, month)} />}
     </Card>)}
   </Card>;
 });
 
 const statuses = { upcoming: "Upcoming", "due-today": "Today", overdue: "Overdue", passed: "Passed" } as const;
 
-function PlannedGroup({ group, kind, currency, past }: {
-  group: DashboardMonthData["plannedBills"]; kind: "bills" | "income"; currency: string; past: boolean;
+function PlannedGroup({ group, kind, currency, past, month }: {
+  group: DashboardMonthData["plannedBills"]; kind: "bills" | "income"; currency: string; past: boolean; month: string;
 }) {
   return <Card inset>
     <Copy variant="label" accessibilityRole="header">Planned {kind}</Copy>
@@ -121,16 +124,18 @@ function PlannedGroup({ group, kind, currency, past }: {
           {group.items.map((row) => <MoneyRow key={row.id} title={row.category}
             subtitle={[row.name, row.subcategory, formatLocalDate(row.localDate)].filter(Boolean).join(" · ")}
             amount={formatMoney(row.amount, currency)} status={statuses[row.status]}
+            onPress={() => openPlan(kind === "bills" ? "BILL" : "INCOME", row.id, month)}
             statusTone={row.status === "overdue" ? "destructive" : row.status === "due-today" ? "warning" : "mutedForeground"} />)}
         </>}
   </Card>;
 }
 
 export const PlannedItems = memo(function PlannedItems({ data }: { data: DashboardMonthData }) {
-  return <Card title="Planned Items">
-    <PlannedGroup group={data.plannedBills} kind="bills" currency={data.currency} past={data.monthRelation === "past"} />
-    <PlannedGroup group={data.plannedIncome} kind="income" currency={data.currency} past={data.monthRelation === "past"} />
-    <Copy variant="small" tone="mutedForeground">Use CashContour web to handle planned items.</Copy>
+  const { planningDrillRef } = useFinance();
+  return <Card title="Planned Items" trailing={<Action label="View all" accessibilityLabel="View all planned items for the selected month"
+    kind="text" onPress={() => { planningDrillRef.current = data.month; router.navigate("/planned"); }} />}>
+    <PlannedGroup group={data.plannedBills} kind="bills" currency={data.currency} past={data.monthRelation === "past"} month={data.month} />
+    <PlannedGroup group={data.plannedIncome} kind="income" currency={data.currency} past={data.monthRelation === "past"} month={data.month} />
   </Card>;
 });
 

@@ -182,7 +182,16 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
           .find(({ id }) => id === created.id);
         assert.ok(openWebEditor);
         assert.equal(openWebEditor.deletionRevision, linkedBefore.deletionRevision);
-        assert.ok((await planned.linkExistingTransactionToPlannedBill({ plannedBillId: bill.id, month: "2026-04", transactionId: created.id })).ok);
+        const { readPlanningItem, readPlanningCandidates } = await import("../../lib/server/planning-records");
+        const { webFinanceReader } = await import("../../lib/server/web-finance-store");
+        const billItem = await readPlanningItem(webFinanceReader, user, "BILL", bill.id, "2026-04", localDate);
+        assert.ok(billItem);
+        const candidates = await readPlanningCandidates(webFinanceReader, user, "BILL", bill.id, "2026-04", localDate, billItem.monthRevision, Buffer.alloc(32));
+        assert.equal(candidates.status, "read");
+        const candidate = candidates.items.find((row) => row.id === created.id);
+        assert.ok(candidate);
+        assert.ok((await planned.linkExistingTransactionToPlannedBill({ plannedBillId: bill.id, month: "2026-04",
+          transactionId: created.id, revision: billItem.monthRevision, candidateRevision: candidate.revision })).ok);
         const linked = await data<Detail>(await getTransaction(created.id), 200);
         assert.equal(linked.planned[0]?.name, bill.name);
         assert.equal(linked.planned[0]?.paymentSource, "LINKED");
@@ -253,8 +262,10 @@ export async function phaseBCases(target: FixtureTarget, run: RunCase) {
         const template = await prisma.plannedIncome.create({
           data: { userId: user, categoryId: incomeCategory.id, expectedDayOfMonth: 10, amount: "20.00", name: "Fictional recurring income" },
         });
+        const incomeItem = await readPlanningItem(webFinanceReader, user, "INCOME", template.id, month, localDate);
+        assert.ok(incomeItem);
         assert.ok((await plannedIncome.markPlannedIncomeReceived({
-          plannedIncomeId: template.id, month, localDate, amount: "20.00",
+          plannedIncomeId: template.id, month, localDate, amount: "20.00", revision: incomeItem.monthRevision,
         })).ok);
         const generated = await prisma.plannedIncomeOccurrence.findFirstOrThrow({ where: { plannedIncomeId: template.id } });
         assert.ok(generated.transactionId);

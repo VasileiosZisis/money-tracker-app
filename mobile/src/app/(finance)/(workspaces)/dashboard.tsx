@@ -93,7 +93,7 @@ export default function DashboardScreen() {
       <MonthlySpendings key={month} data={data} drill={drill} />
       <Copy variant="small" tone="mutedForeground" accessibilityRole="header">Outlook</Copy>
       <PlanningForecast data={data} />
-      <NeedsAttention items={data.attention} />
+      <NeedsAttention items={data.attention} month={data.month} />
       <Copy variant="small" tone="mutedForeground" accessibilityRole="header">Activity</Copy>
       <PlannedItems data={data} />
       <RecentTransactions items={data.recent} currency={data.currency} drill={drill} />

@@ -241,6 +241,42 @@ test("interrupted Phase B writes retain the original in-memory request and recon
   assert.equal(restarted.saved(), tokens("b").refreshToken);
 });
 
+test("Phase D stores the plan command before dispatch and only retries its exact key after restart", async (t) => {
+  const request = { operation: "plan.create", type: "BILL", input: {
+    name: "Fictional plan", amount: "999999999999.99", categoryId: "owned", subcategoryId: null,
+    day: 28, source: null, note: "Fictional note",
+  } };
+  const expected = { key: expenseKey, operation: request.operation, payload: JSON.stringify(request) };
+  const first = await fixture(t);
+  first.api.mutation = t.mock.fn(async (payload, key) => {
+    assert.equal(key, expenseKey);
+    assert.deepEqual(payload, request);
+    assert.deepEqual(first.saved().pendingMutation, expected);
+    throw new first.AccountApiError("NETWORK");
+  });
+  await first.session.start();
+  await first.session.signIn();
+  assert.deepEqual(await first.session.getFinancialScope().saveMutation(request, () => expenseKey), { status: "uncertain" });
+
+  const restarted = await fixture(t, first.saved());
+  restarted.api.mutation = t.mock.fn(async (payload, key) => {
+    assert.equal(key, expenseKey);
+    assert.deepEqual(payload, request);
+    return { id: "fictional-plan" };
+  });
+  await restarted.session.start();
+  const scope = restarted.session.getFinancialScope();
+  assert.deepEqual(scope.pendingMutation, expected);
+  const changed = { ...request, input: { ...request.input, amount: "1.00" } };
+  const noReplacement = () => assert.fail("Cannot reserve a replacement key");
+  assert.deepEqual(await scope.saveMutation(changed, noReplacement), { status: "reconcile" });
+  assert.equal(restarted.api.mutation.mock.callCount(), 0);
+  assert.equal(scope.canRetryMutation(request), true);
+  assert.deepEqual(await scope.saveMutation(request, noReplacement), { status: "saved", id: "fictional-plan" });
+  assert.equal(restarted.api.mutation.mock.callCount(), 1);
+  assert.equal(restarted.saved(), tokens("b").refreshToken);
+});
+
 test("after restart, interrupted record writes must be verified before replacement", async (t) => {
   const revision = "a".repeat(64);
   const cases = [

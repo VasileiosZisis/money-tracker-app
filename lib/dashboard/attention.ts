@@ -31,9 +31,11 @@ export type DashboardAttentionItem = {
   title: string;
   description: string;
   tone: DashboardAttentionItemTone;
+  plan?: { type: "BILL" | "INCOME"; id: string };
 };
 
 type AttentionPlannedBill = {
+  id?: string;
   name: string;
   amount: Prisma.Decimal;
   dueDayOfMonth: number;
@@ -42,6 +44,7 @@ type AttentionPlannedBill = {
 };
 
 type AttentionPlannedIncome = {
+  id?: string;
   name: string;
   amount: Prisma.Decimal;
   expectedDayOfMonth: number;
@@ -101,6 +104,7 @@ export function buildDashboardAttentionItems(
       (plannedBill): DashboardAttentionItem => ({
         type: "OVERDUE_PLANNED_BILL",
         title: `${plannedBill.name} is overdue`,
+        ...(plannedBill.id && { plan: { type: "BILL", id: plannedBill.id } }),
         description: `Due day ${plannedBill.dueDayOfMonth} · ${formatMoney(
           params.currency,
           plannedBill.amount,
@@ -118,6 +122,7 @@ export function buildDashboardAttentionItems(
           (plannedIncome): DashboardAttentionItem => ({
             type: "OVERDUE_PLANNED_INCOME",
             title: `${plannedIncome.name} is overdue`,
+            ...(plannedIncome.id && { plan: { type: "INCOME", id: plannedIncome.id } }),
             description: `Expected day ${plannedIncome.expectedDayOfMonth} · ${formatMoney(
               params.currency,
               plannedIncome.amount,
@@ -148,6 +153,7 @@ export function buildDashboardAttentionItems(
       (plannedBill): DashboardAttentionItem => ({
         type: "DUE_TODAY_PLANNED_BILL",
         title: `${plannedBill.name} is due today`,
+        ...(plannedBill.id && { plan: { type: "BILL", id: plannedBill.id } }),
         description: `${formatMoney(
           params.currency,
           plannedBill.amount,
@@ -165,6 +171,7 @@ export function buildDashboardAttentionItems(
           (plannedIncome): DashboardAttentionItem => ({
             type: "DUE_TODAY_PLANNED_INCOME",
             title: `${plannedIncome.name} is expected today`,
+            ...(plannedIncome.id && { plan: { type: "INCOME", id: plannedIncome.id } }),
             description: `${formatMoney(
               params.currency,
               plannedIncome.amount,

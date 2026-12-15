@@ -1,4 +1,5 @@
 import "server-only";
+import { planningStatements } from "./planning-statements";
 
 const now = "date_trunc('milliseconds', clock_timestamp() AT TIME ZONE 'UTC')";
 const nextRevision = `GREATEST(${now}, "updatedAt" + interval '1 millisecond')`;
@@ -34,6 +35,7 @@ export const webTransactionListStatement = `${transactionDetails}
 
 // Only fixed statements enter either transport. Each caller supplies separate parameters.
 export const financeMutationStatements = {
+  ...planningStatements,
   listBalanceAdjustments: ["SELECT", `
     SELECT ${adjustmentFields} FROM "BalanceAdjustment"
     WHERE "userId" = $1 ORDER BY "effectiveMonth" DESC, "createdAt" DESC, "id" DESC

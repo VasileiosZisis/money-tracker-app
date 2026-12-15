@@ -1,4 +1,5 @@
 import "server-only";
+import { occurrenceFingerprint, planFingerprint, planCandidateFingerprint } from "./planning-statements";
 
 // Each Dashboard read uses one PostgreSQL statement snapshot, including its
 // related records. Keep numeric values as text when building JSON in SQL.
@@ -6,6 +7,7 @@ function plannedRows(kind: "Bill" | "Income", day: string, date: string) {
   const plan = `Planned${kind}`;
   const relation = `planned${kind}Id`;
   return `SELECT p."id", p."name", p."amount"::text, p."${day}", p."isActive",
+    ${planFingerprint(day)} AS "fingerprint", ${occurrenceFingerprint(date)} AS "occurrenceFingerprint",
     c."id" AS "categoryId", s."id" AS "subcategoryId",
     jsonb_build_object('name', c."name", 'isArchived', c."isArchived") AS "category",
     CASE WHEN s."id" IS NOT NULL THEN jsonb_build_object('id', s."id", 'name', s."name") END AS "subcategory",
@@ -28,7 +30,7 @@ function plannedRows(kind: "Bill" | "Income", day: string, date: string) {
 export const dashboardStatements = {
   dashboardMonthSnapshot: ["SELECT", `
     WITH monthly AS (
-      SELECT t."id", t."localDate", t."createdAt", t."type", t."amount"::text, t."source", t."note",
+      SELECT t."id", t."localDate", t."createdAt", t."type", ${planCandidateFingerprint} AS "fingerprint", t."amount"::text, t."source", t."note",
         COALESCE(c."id", '') AS "categoryId", s."id" AS "subcategoryId",
         jsonb_build_object('name', COALESCE(c."name", 'Unavailable category'), 'type', t."type") AS "category",
         CASE WHEN s."id" IS NOT NULL THEN jsonb_build_object('name', s."name") END AS "subcategory",

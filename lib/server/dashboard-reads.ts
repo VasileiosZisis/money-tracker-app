@@ -25,12 +25,13 @@ import {
   type DashboardAttentionItem,
 } from "@/lib/dashboard/attention";
 import { db } from "@/lib/db";
+import { getPlanDefaultActualDate, getPlanMonthlyStatus } from "@/lib/planned-items";
+import { planCandidateRevision, planMonthRevision } from "./planning-records";
 import type { MobileParameter } from "@/lib/auth/mobile/mobile-transaction";
 import { dashboardStatements } from "./dashboard-statements";
 import {
   buildForecastMonthContext,
   computeForecastSummary,
-  type ForecastMonthRelation,
   type ForecastSummary,
 } from "@/lib/forecast";
 import type { SearchParamsShape } from "@/lib/routes/search-params";
@@ -64,6 +65,7 @@ export type {
 } from "@/lib/dashboard/attention";
 
 type DashboardPlannedBill = {
+  monthRevision: string;
   id: string;
   name: string;
   amount: Prisma.Decimal;
@@ -92,6 +94,7 @@ type DashboardPlannedBill = {
 };
 
 type DashboardPlannedBillLinkCandidate = {
+  revision: string;
   id: string;
   localDate: string;
   amount: Prisma.Decimal;
@@ -108,6 +111,7 @@ type DashboardPlannedBillLinkCandidate = {
 };
 
 type DashboardPlannedIncome = {
+  monthRevision: string;
   id: string;
   name: string;
   amount: Prisma.Decimal;
@@ -136,6 +140,7 @@ type DashboardPlannedIncome = {
 };
 
 type DashboardPlannedIncomeLinkCandidate = {
+  revision: string;
   id: string;
   localDate: string;
   amount: Prisma.Decimal;
@@ -243,102 +248,6 @@ export type DashboardData = {
   monthData: DashboardMonthData;
   totalBalance: DashboardTotalBalanceData;
 };
-
-function getPlannedBillStatus(
-  monthRelation: ForecastMonthRelation,
-  currentDayOfMonth: number | null,
-  dueDayOfMonth: number,
-  occurrenceStatus?: "PAID" | "SKIPPED" | null,
-): DashboardPlannedBillStatus {
-  if (occurrenceStatus === "PAID") {
-    return "paid";
-  }
-
-  if (occurrenceStatus === "SKIPPED") {
-    return "skipped";
-  }
-
-  if (monthRelation === "past") {
-    return "passed";
-  }
-
-  if (monthRelation === "future") {
-    return "upcoming";
-  }
-
-  if (dueDayOfMonth < (currentDayOfMonth ?? 1)) {
-    return "overdue";
-  }
-
-  if (dueDayOfMonth === currentDayOfMonth) {
-    return "due-today";
-  }
-
-  return "upcoming";
-}
-
-function getPlannedIncomeStatus(
-  monthRelation: ForecastMonthRelation,
-  currentDayOfMonth: number | null,
-  expectedDayOfMonth: number,
-  occurrenceStatus?: "RECEIVED" | "SKIPPED" | null,
-): DashboardPlannedIncomeStatus {
-  if (occurrenceStatus === "RECEIVED") {
-    return "received";
-  }
-
-  if (occurrenceStatus === "SKIPPED") {
-    return "skipped";
-  }
-
-  if (monthRelation === "past") {
-    return "passed";
-  }
-
-  if (monthRelation === "future") {
-    return "upcoming";
-  }
-
-  if (expectedDayOfMonth < (currentDayOfMonth ?? 1)) {
-    return "overdue";
-  }
-
-  if (expectedDayOfMonth === currentDayOfMonth) {
-    return "due-today";
-  }
-
-  return "upcoming";
-}
-
-function getDefaultPaymentLocalDate(params: {
-  selectedMonth: string;
-  monthRelation: ForecastMonthRelation;
-  referenceDate: string;
-  dueDayOfMonth: number;
-}) {
-  if (params.monthRelation === "current") {
-    return params.referenceDate;
-  }
-
-  return `${params.selectedMonth}-${params.dueDayOfMonth
-    .toString()
-    .padStart(2, "0")}`;
-}
-
-function getDefaultReceivedLocalDate(params: {
-  selectedMonth: string;
-  monthRelation: ForecastMonthRelation;
-  referenceDate: string;
-  expectedDayOfMonth: number;
-}) {
-  if (params.monthRelation === "current") {
-    return params.referenceDate;
-  }
-
-  return `${params.selectedMonth}-${params.expectedDayOfMonth
-    .toString()
-    .padStart(2, "0")}`;
-}
 
 function sumDashboardAmounts<T extends { amount: Prisma.Decimal }>(items: readonly T[]) {
   return items.reduce(
@@ -544,10 +453,12 @@ type ActualRow = {
   subcategory: { name: string } | null;
   subcategoryUnavailable: boolean;
 };
-type TransactionRow = ActualRow & { id: string; source: string | null; note: string | null };
+type TransactionRow = ActualRow & { fingerprint: string; id: string; source: string | null; note: string | null };
 type PlanRow<T extends DashboardPlannedBill | DashboardPlannedIncome> =
-  Omit<T, "status" | "amount" | "linkCandidates" | "occurrence"> & {
+  Omit<T, "status" | "amount" | "linkCandidates" | "occurrence" | "monthRevision"> & {
     amount: string;
+    fingerprint: string;
+    occurrenceFingerprint: string | null;
     occurrence: (NonNullable<T["occurrence"]> & { transactionAmount: string | null }) | null;
   };
 type MonthSnapshot = {
@@ -686,18 +597,9 @@ export async function loadDashboardMonthData(
     subcategoryId: plannedBill.subcategoryId,
     dueDayOfMonth: plannedBill.dueDayOfMonth,
     isActive: plannedBill.isActive,
-    status: getPlannedBillStatus(
-      forecast.monthContext.monthRelation,
-      forecast.monthContext.currentDayOfMonth,
-      plannedBill.dueDayOfMonth,
-      plannedBill.occurrence?.status ?? null,
-    ),
-    defaultPaymentLocalDate: getDefaultPaymentLocalDate({
-      selectedMonth: month,
-      monthRelation: forecast.monthContext.monthRelation,
-      referenceDate,
-      dueDayOfMonth: plannedBill.dueDayOfMonth,
-    }),
+    status: getPlanMonthlyStatus(month, referenceDate, plannedBill.dueDayOfMonth, plannedBill.occurrence?.status ?? null) as DashboardPlannedBillStatus,
+    defaultPaymentLocalDate: getPlanDefaultActualDate(month, referenceDate, plannedBill.dueDayOfMonth),
+    monthRevision: planMonthRevision("BILL", plannedBill.id, month, plannedBill.fingerprint, plannedBill.occurrenceFingerprint),
     occurrence: plannedBill.occurrence
       ? {
           id: plannedBill.occurrence.id,
@@ -712,7 +614,7 @@ export async function loadDashboardMonthData(
       isArchived: plannedBill.category.isArchived,
     },
     subcategory: plannedBill.subcategory,
-    linkCandidates: getLinkCandidatesForPlannedBill(plannedBill),
+    linkCandidates: getLinkCandidatesForPlannedBill(plannedBill).map((row) => ({ ...row, revision: planCandidateRevision(row.fingerprint) })),
   }));
   const dashboardPlannedIncomes = plannedIncomes.map((plannedIncome) => ({
     id: plannedIncome.id,
@@ -722,18 +624,9 @@ export async function loadDashboardMonthData(
     subcategoryId: plannedIncome.subcategoryId,
     expectedDayOfMonth: plannedIncome.expectedDayOfMonth,
     isActive: plannedIncome.isActive,
-    status: getPlannedIncomeStatus(
-      forecast.monthContext.monthRelation,
-      forecast.monthContext.currentDayOfMonth,
-      plannedIncome.expectedDayOfMonth,
-      plannedIncome.occurrence?.status ?? null,
-    ),
-    defaultReceivedLocalDate: getDefaultReceivedLocalDate({
-      selectedMonth: month,
-      monthRelation: forecast.monthContext.monthRelation,
-      referenceDate,
-      expectedDayOfMonth: plannedIncome.expectedDayOfMonth,
-    }),
+    status: getPlanMonthlyStatus(month, referenceDate, plannedIncome.expectedDayOfMonth, plannedIncome.occurrence?.status ?? null) as DashboardPlannedIncomeStatus,
+    defaultReceivedLocalDate: getPlanDefaultActualDate(month, referenceDate, plannedIncome.expectedDayOfMonth),
+    monthRevision: planMonthRevision("INCOME", plannedIncome.id, month, plannedIncome.fingerprint, plannedIncome.occurrenceFingerprint),
     occurrence: plannedIncome.occurrence
       ? {
           id: plannedIncome.occurrence.id,
@@ -748,7 +641,7 @@ export async function loadDashboardMonthData(
       isArchived: plannedIncome.category.isArchived,
     },
     subcategory: plannedIncome.subcategory,
-    linkCandidates: getLinkCandidatesForPlannedIncome(plannedIncome),
+    linkCandidates: getLinkCandidatesForPlannedIncome(plannedIncome).map((row) => ({ ...row, revision: planCandidateRevision(row.fingerprint) })),
   }));
   const plannedIncomeSummary = buildPlannedIncomeSummary(dashboardPlannedIncomes);
   const plannedIncomeRealization = calculatePlannedIncomeRealization({

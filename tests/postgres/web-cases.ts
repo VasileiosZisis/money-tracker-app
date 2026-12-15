@@ -78,11 +78,18 @@ async function ordinaryWeb(fixture: Fixture) {
     });
     const localDate = new Date().toISOString().slice(0, 10);
     const month = localDate.slice(0, 7);
+    const { readPlanningItem } = await import("../../lib/server/planning-records");
+    const { webFinanceReader } = await import("../../lib/server/web-finance-store");
+    async function planRevision(type: "BILL" | "INCOME", templateId: string) {
+      const row = await readPlanningItem(webFinanceReader, id, type, templateId, month, localDate);
+      assert.ok(row);
+      return row.monthRevision;
+    }
     assert.equal((await bills.markPlannedBillPaid({
-      plannedBillId: bill.id, month, amount: "26.71", localDate,
+      plannedBillId: bill.id, month, revision: await planRevision("BILL", bill.id), amount: "26.71", localDate,
     })).ok, true);
     assert.equal((await income.markPlannedIncomeReceived({
-      plannedIncomeId: receipt.id, month, amount: "11.03", localDate,
+      plannedIncomeId: receipt.id, month, revision: await planRevision("INCOME", receipt.id), amount: "11.03", localDate,
     })).ok, true);
     const transactions = await prisma.transaction.findMany({ where: { userId: id }, orderBy: { amount: "desc" } });
     assert.deepEqual(transactions.map((entry) => ({
@@ -94,8 +101,8 @@ async function ordinaryWeb(fixture: Fixture) {
     ]);
     assert.equal((await fixture.observer.query('SELECT 1 FROM "Transaction" WHERE "id" = $1 AND "tagId" = $2',
       [transactions[0].id, tag.id])).rowCount, 1);
-    assert.equal((await bills.undoPlannedBillOccurrence({ plannedBillId: bill.id, month })).ok, true);
-    assert.equal((await income.undoPlannedIncomeOccurrence({ plannedIncomeId: receipt.id, month })).ok, true);
+    assert.equal((await bills.undoPlannedBillOccurrence({ plannedBillId: bill.id, month, revision: await planRevision("BILL", bill.id) })).ok, true);
+    assert.equal((await income.undoPlannedIncomeOccurrence({ plannedIncomeId: receipt.id, month, revision: await planRevision("INCOME", receipt.id) })).ok, true);
     assert.equal(await prisma.transaction.count({ where: { userId: id } }), 0);
 
     const csv = [

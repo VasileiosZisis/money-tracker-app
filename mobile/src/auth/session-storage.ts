@@ -1,14 +1,24 @@
 import { isRefreshToken, type FinanceMutationOperation } from "./account-api";
 
+import { planOperations } from "./planning-contract";
+
 export type PendingExpense = { key: string; month: string };
-export type PendingMutation = { key: string; operation: FinanceMutationOperation };
+export type PendingMutation = { key: string; operation: FinanceMutationOperation; payload?: string };
 export type StoredExpenseSession = { refreshToken: string; pendingExpense: PendingExpense };
 export type StoredMutationSession = { refreshToken: string; pendingMutation: PendingMutation };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const mutationOperations: readonly FinanceMutationOperation[] = [
   "transaction.update", "transaction.delete", "category.create", "category.update", "category.lifecycle",
-  "adjustment.create", "adjustment.update", "adjustment.delete",
+  "adjustment.create", "adjustment.update", "adjustment.delete", ...planOperations,
 ];
+
+function readPlanningPayload(value: string, operation: string) {
+  try {
+    return JSON.parse(value)?.operation === operation ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function readWriteSession(value: string | null): StoredExpenseSession | StoredMutationSession | null {
   if (!value?.startsWith("{")) return null;
@@ -18,7 +28,11 @@ function readWriteSession(value: string | null): StoredExpenseSession | StoredMu
     if (pendingMutation) {
       if (typeof pendingMutation.key !== "string" || !uuid.test(pendingMutation.key) ||
         !mutationOperations.includes(pendingMutation.operation)) return null;
-      return { refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation } };
+      const { key, operation, payload } = pendingMutation;
+      // Preserve the receipt key even if a stored payload cannot be replayed.
+      const replay = operation.startsWith("plan.") && typeof payload === "string" && payload.length <= 8_192
+        ? readPlanningPayload(payload, operation) : undefined;
+      return { refreshToken, pendingMutation: { key, operation, ...(replay ? { payload: replay } : {}) } };
     }
     if (!pendingExpense || typeof pendingExpense.key !== "string" ||
         !uuid.test(pendingExpense.key) || typeof pendingExpense.month !== "string" ||
@@ -68,7 +82,7 @@ export function createSessionStorage(options: SessionStorageOptions) {
       const credential = pendingExpense ? JSON.stringify({
         refreshToken, pendingExpense: { key: pendingExpense.key, month: pendingExpense.month },
       }) : pendingMutation ? JSON.stringify({
-        refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation },
+        refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation, payload: pendingMutation.payload },
       }) : refreshToken;
       await options.writeCredential(credential);
       await options.writeSessionMarker(true);

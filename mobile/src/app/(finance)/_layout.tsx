@@ -25,12 +25,13 @@ export default function FinancialLayout() {
   // Each account cache owns its retained workspace context.
   const historyViewRef = useMemo(() => ({ cache, current: null as HistoryView | null }), [cache]);
   const historyDrillRef = useMemo(() => ({ cache, current: null as HistoryView | null }), [cache]);
+  const planningDrillRef = useMemo(() => ({ cache, current: null as string | null }), [cache]);
   if (!scope || !account?.localDate || !account.currentMonth) return null;
 
   return (
     <QueryClientProvider client={scope.cache}>
       <FinanceContext.Provider value={{ scope, account: { ...account, localDate: account.localDate, currentMonth: account.currentMonth }, palette, fontsLoaded,
-        recovering: gate?.state.busy ?? false, entryRecovery, historyViewRef, historyDrillRef,
+        recovering: gate?.state.busy ?? false, entryRecovery, historyViewRef, historyDrillRef, planningDrillRef,
         expenseNotice: scope.ready && notice?.cache === cache ? notice?.message ?? "" : "",
         showExpenseNotice: (message) => setNotice({ cache, message }),
         retryAccount: () => { void gate?.session.revalidate(true); } }}>
@@ -42,6 +43,9 @@ export default function FinancialLayout() {
           <Stack.Screen name="manage-categories" />
           <Stack.Screen name="category-editor" options={{ animation: "none", gestureEnabled: false }} />
           <Stack.Screen name="balance-adjustments" />
+          <Stack.Screen name="plan-detail" />
+          <Stack.Screen name="plan-transaction-recovery" />
+          <Stack.Screen name="plan-editor" options={{ animation: "none", gestureEnabled: false }} />
           <Stack.Screen name="balance-adjustment-editor" options={{ animation: "none", gestureEnabled: false }} />
         </Stack>
       </FinanceContext.Provider>

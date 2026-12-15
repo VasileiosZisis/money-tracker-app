@@ -398,6 +398,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await markPlannedBillPaid({
       plannedBillId: String(formData.get('plannedBillId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month,
       amount: String(formData.get('amount') ?? ''),
       localDate: String(formData.get('localDate') ?? '')
@@ -416,6 +417,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await skipPlannedBillForMonth({
       plannedBillId: String(formData.get('plannedBillId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month
     })
 
@@ -432,6 +434,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await undoPlannedBillOccurrence({
       plannedBillId: String(formData.get('plannedBillId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month
     })
 
@@ -448,7 +451,9 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await linkExistingTransactionToPlannedBill({
       plannedBillId: String(formData.get('plannedBillId') ?? ''),
-      transactionId: String(formData.get('transactionId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
+      transactionId: String(formData.get('transactionId') ?? '').split('.')[0],
+      candidateRevision: String(formData.get('transactionId') ?? '').split('.')[1] ?? '',
       month
     })
 
@@ -465,6 +470,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await markPlannedIncomeReceived({
       plannedIncomeId: String(formData.get('plannedIncomeId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month,
       amount: String(formData.get('amount') ?? ''),
       localDate: String(formData.get('localDate') ?? '')
@@ -483,6 +489,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await skipPlannedIncomeForMonth({
       plannedIncomeId: String(formData.get('plannedIncomeId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month
     })
 
@@ -499,6 +506,7 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await undoPlannedIncomeOccurrence({
       plannedIncomeId: String(formData.get('plannedIncomeId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
       month
     })
 
@@ -515,7 +523,9 @@ export default async function DashboardPage ({
     const month = String(formData.get('month') ?? '')
     const result = await linkExistingTransactionToPlannedIncome({
       plannedIncomeId: String(formData.get('plannedIncomeId') ?? ''),
-      transactionId: String(formData.get('transactionId') ?? ''),
+      revision: String(formData.get('revision') ?? ''),
+      transactionId: String(formData.get('transactionId') ?? '').split('.')[0],
+      candidateRevision: String(formData.get('transactionId') ?? '').split('.')[1] ?? '',
       month
     })
 
@@ -863,6 +873,7 @@ export default async function DashboardPage ({
                             name='plannedIncomeId'
                             value={plannedIncome.id}
                           />
+                          <input type='hidden' name='revision' value={plannedIncome.monthRevision} />
                           <input type='hidden' name='month' value={selectedMonth} />
                           <button
                             className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -874,13 +885,14 @@ export default async function DashboardPage ({
                         </form>
                       ) : (
                         <div className='grid gap-3 border-t border-border/70'>
-                          <PlannedHandleForm id={plannedIncome.id} type="INCOME" amount={plannedIncome.amount.toString()} localDate={plannedIncome.defaultReceivedLocalDate} action={markIncomeReceivedAction} hiddenFields={<><input type="hidden" name="plannedIncomeId" value={plannedIncome.id} /><input type="hidden" name="month" value={selectedMonth} /></>} />
+                          <PlannedHandleForm id={plannedIncome.id} type="INCOME" amount={plannedIncome.amount.toString()} localDate={plannedIncome.defaultReceivedLocalDate} action={markIncomeReceivedAction} hiddenFields={<><input type="hidden" name="plannedIncomeId" value={plannedIncome.id} /><input type="hidden" name="revision" value={plannedIncome.monthRevision} /><input type="hidden" name="month" value={selectedMonth} /></>} />
                           <form action={skipIncomeAction} className='flex justify-start'>
                             <input
                               type='hidden'
                               name='plannedIncomeId'
                               value={plannedIncome.id}
                             />
+                          <input type='hidden' name='revision' value={plannedIncome.monthRevision} />
                             <input type='hidden' name='month' value={selectedMonth} />
                             <button
                               className={buttonVariants({
@@ -894,7 +906,7 @@ export default async function DashboardPage ({
                             </button>
                           </form>
                           {plannedIncome.linkCandidates.length > 0 ? (
-                            <PlannedLinkForm id={plannedIncome.id} candidates={plannedIncome.linkCandidates.map(candidate => ({ id: candidate.id, label: getLinkCandidateLabel(formatter, candidate, plannedIncome) }))} action={linkExistingIncomeTransactionAction} className="grid gap-3 border-t border-border/70" hiddenFields={<><input type="hidden" name="plannedIncomeId" value={plannedIncome.id} /><input type="hidden" name="month" value={selectedMonth} /></>} />
+                            <PlannedLinkForm id={plannedIncome.id} candidates={plannedIncome.linkCandidates.map(candidate => ({ id: candidate.id + '.' + candidate.revision, label: getLinkCandidateLabel(formatter, candidate, plannedIncome) }))} action={linkExistingIncomeTransactionAction} className="grid gap-3 border-t border-border/70" hiddenFields={<><input type="hidden" name="plannedIncomeId" value={plannedIncome.id} /><input type="hidden" name="revision" value={plannedIncome.monthRevision} /><input type="hidden" name="month" value={selectedMonth} /></>} />
                           ) : null}
                         </div>
                       )}
@@ -967,6 +979,7 @@ export default async function DashboardPage ({
                             name='plannedBillId'
                             value={plannedBill.id}
                           />
+                          <input type='hidden' name='revision' value={plannedBill.monthRevision} />
                           <input type='hidden' name='month' value={selectedMonth} />
                           <button
                             className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -978,13 +991,14 @@ export default async function DashboardPage ({
                         </form>
                       ) : (
                         <div className='grid gap-3 border-t border-border/70'>
-                          <PlannedHandleForm id={plannedBill.id} type="EXPENSE" amount={plannedBill.amount.toString()} localDate={plannedBill.defaultPaymentLocalDate} action={markPaidAction} hiddenFields={<><input type="hidden" name="plannedBillId" value={plannedBill.id} /><input type="hidden" name="month" value={selectedMonth} /></>} />
+                          <PlannedHandleForm id={plannedBill.id} type="EXPENSE" amount={plannedBill.amount.toString()} localDate={plannedBill.defaultPaymentLocalDate} action={markPaidAction} hiddenFields={<><input type="hidden" name="plannedBillId" value={plannedBill.id} /><input type="hidden" name="revision" value={plannedBill.monthRevision} /><input type="hidden" name="month" value={selectedMonth} /></>} />
                           <form action={skipBillAction} className='flex justify-start'>
                             <input
                               type='hidden'
                               name='plannedBillId'
                               value={plannedBill.id}
                             />
+                          <input type='hidden' name='revision' value={plannedBill.monthRevision} />
                             <input type='hidden' name='month' value={selectedMonth} />
                             <button
                               className={buttonVariants({
@@ -998,7 +1012,7 @@ export default async function DashboardPage ({
                             </button>
                           </form>
                           {plannedBill.linkCandidates.length > 0 ? (
-                            <PlannedLinkForm id={plannedBill.id} candidates={plannedBill.linkCandidates.map(candidate => ({ id: candidate.id, label: getLinkCandidateLabel(formatter, candidate, plannedBill) }))} action={linkExistingTransactionAction} className="grid gap-3 border-t border-border/70 pt-4" hiddenFields={<><input type="hidden" name="plannedBillId" value={plannedBill.id} /><input type="hidden" name="month" value={selectedMonth} /></>} />
+                            <PlannedLinkForm id={plannedBill.id} candidates={plannedBill.linkCandidates.map(candidate => ({ id: candidate.id + '.' + candidate.revision, label: getLinkCandidateLabel(formatter, candidate, plannedBill) }))} action={linkExistingTransactionAction} className="grid gap-3 border-t border-border/70 pt-4" hiddenFields={<><input type="hidden" name="plannedBillId" value={plannedBill.id} /><input type="hidden" name="revision" value={plannedBill.monthRevision} /><input type="hidden" name="month" value={selectedMonth} /></>} />
                           ) : (
                             <p className='border-t border-border/70 text-sm leading-6 text-muted-foreground'>
                               No unlinked expense transactions found for this month.

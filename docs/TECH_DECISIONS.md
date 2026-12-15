@@ -134,6 +134,15 @@ deletion uses a separate revision that includes any associated planned
 occurrences. Updates, deletion and classification writes reuse the existing
 bounded executor and durable receipt table. [Phase B API contracts](MOBILE_AUTH_API.md#phase-b-transaction-and-classification-records)
 
+Phase D extends the financial lock to the recurring-template lifecycle and
+shares planning operations across the web and native transports. Monthly
+reads use one PostgreSQL statement for the page and whole-month totals.
+Occurrence revisions include the template and relevant actual transaction
+state. Lifecycle confirmations include the existing occurrence history.
+Candidates use a signed keyset scoped to the account, plan, month and planning
+revision. The underlying bill, income and occurrence tables and existing
+receipt retention rules are unchanged. [Phase D API contract](MOBILE_AUTH_API.md#phase-d-planned)
+
 Nitro Google Sign-In is verified on the signed Android development variant
 and provisional on iOS. Preserve the iOS client implementation and
 configuration. Physical signed iOS verification is deferred and required
