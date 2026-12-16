@@ -1,21 +1,27 @@
 import { uuid } from "expo";
-import { router, usePreventRemove } from "expo-router";
-import { useRef, useState } from "react";
+import { router, useFocusEffect, usePreventRemove } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Keyboard } from "react-native";
-import type { AccountApiError, FinanceMutationOperation } from "@/auth/account-api";
+import type { AccountApiError } from "@/auth/account-api";
 import type { PlanMutation } from "@/auth/planning-contract";
+import type { PendingMutation } from "@/auth/session-storage";
 import { Action, Card, Copy, Feedback } from "@/components/native-ui";
 import { useFinance } from "./finance-context";
-import { PendingMutationNotice } from "./pending-mutation-notice";
+import { PendingMutationNotice, type ReconcileMutation } from "./pending-mutation-notice";
 import { formatPeriod } from "./format";
+import { planReceiptFeedback, recordedPlanMessage, type PlanDetailTarget, type SubmittedPlan } from "./plan-receipt";
 
-export function PendingPlanNotice({ onRecorded }: { onRecorded?: (operation: FinanceMutationOperation, id: string) => void }) {
+export function PendingPlanNotice({ verify, open }: { verify?: ReconcileMutation; open?: (navigate: () => void) => void }) {
   const { scope } = useFinance();
   const expense = scope.pendingExpense;
-  if (!expense) return <PendingMutationNotice onRecorded={onRecorded} />;
+  if (!expense) return <PendingMutationNotice verify={verify} recordedMessage={planReceiptFeedback} />;
   return <Card title="Interrupted transaction">
     <Copy>Verify the previous transaction for {formatPeriod(expense.month)} before making another financial change.</Copy>
-    <Action label="Verify transaction" disabled={scope.savingWrite} onPress={() => router.push("/plan-transaction-recovery")} />
+    <Action label="Verify transaction" disabled={scope.savingWrite} onPress={() => {
+      const navigate = () => router.push("/plan-transaction-recovery");
+      if (open) open(navigate);
+      else if (!scope.isWriteBusy()) navigate();
+    }} />
   </Card>;
 }
 
@@ -25,24 +31,47 @@ export function closePlanScreen() {
   else router.replace("/planned");
 }
 
-export function usePlanSave(close: () => void, dirty = false) {
+export function usePlanSave(close: () => void, { dirty = false, active = true, detail, onBack }: {
+  dirty?: boolean; active?: boolean; detail?: PlanDetailTarget; onBack?: () => void;
+} = {}) {
   const { scope, showExpenseNotice } = useFinance();
   const [message, setMessage] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const [errorFields, setErrorFields] = useState<AccountApiError["fieldErrors"]>();
   const [stale, setStale] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const sending = useRef(false);
+  const [verifying, setVerifying] = useState(false);
+  const inFlight = useRef(false);
+  const departing = useRef(false);
+  const submitted = useRef<SubmittedPlan>(undefined);
   const pending = !!(scope.pendingMutation || scope.pendingExpense);
-  const release = usePreventRemove(!leaving && (dirty || scope.savingWrite), ({ repeat }) => {
+  const busy = scope.savingWrite || verifying || leaving;
+
+  useFocusEffect(useCallback(() => {
+    departing.current = false;
+  }, []));
+
+  function isBusy() {
+    return inFlight.current || departing.current || scope.isWriteBusy();
+  }
+
+  const release = usePreventRemove(active && !leaving, ({ repeat }) => {
+    if (inFlight.current || scope.isWriteBusy()) return;
     if (Keyboard.isVisible()) { Keyboard.dismiss(); return; }
-    if (sending.current || scope.savingWrite) return;
-    Alert.alert("Discard changes?", "Any interrupted submission can still be verified from Planned.", [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => { setLeaving(true); repeat(); } },
-    ]);
+    const leave = () => {
+      departing.current = true;
+      if (onBack) onBack();
+      else { setLeaving(true); repeat(); }
+    };
+    if (!dirty) { leave(); return; }
+    confirmPlan("Discard changes?", "Any interrupted submission can still be verified from Planned.", "Discard", () => {
+      if (isBusy()) return;
+      leave();
+    }, true);
   });
 
   function finish(success: string) {
+    departing.current = true;
     setLeaving(true);
     release();
     showExpenseNotice(success);
@@ -50,17 +79,25 @@ export function usePlanSave(close: () => void, dirty = false) {
   }
 
   function disabled(command?: PlanMutation) {
-    return stale || scope.savingWrite || (pending && (!command || !scope.canRetryMutation(command)));
+    return stale || busy || (pending && (!command || !scope.canRetryMutation(command)));
   }
 
   async function send(command: PlanMutation, success: string) {
-    if (sending.current || disabled(command)) return;
-    sending.current = true;
+    if (isBusy() || disabled(command)) return;
+    inFlight.current = true;
     Keyboard.dismiss();
     setMessage("");
+    setUncertain(false);
     setErrorFields(undefined);
     try {
-      const result = await scope.saveMutation(command, () => uuid.v4());
+      const payload = JSON.stringify(command);
+      const marker = scope.pendingMutation;
+      if (marker?.payload === payload) submitted.current = { payload, key: marker.key, success };
+      const result = await scope.saveMutation(command, () => {
+        const key = uuid.v4();
+        submitted.current = { payload, key, success };
+        return key;
+      });
       switch (result.status) {
         case "saved": finish(success); break;
         case "rejected":
@@ -71,21 +108,48 @@ export function usePlanSave(close: () => void, dirty = false) {
           else setMessage("The change couldn’t be saved.");
           break;
         case "uncertain":
-        case "reconcile": setMessage("The result is unconfirmed. Verify the previous change before making another."); break;
+        case "reconcile": setUncertain(true); break;
         case "storage": setMessage("The device couldn’t prepare safe recovery. Try again."); break;
         default: setMessage("The change couldn’t be submitted."); break;
       }
     } catch {
       // The financial session can end while the screen is open.
-    } finally { sending.current = false; }
+    } finally { inFlight.current = false; }
   }
 
-  return { send, disabled, stale, pending, finish, errorFields, setErrorFields,
+  const verify: ReconcileMutation = async (marker: PendingMutation) => {
+    if (isBusy()) return false;
+    inFlight.current = true;
+    setVerifying(true);
+    try {
+      const success = recordedPlanMessage(marker, submitted.current, detail);
+      const result = await scope.reconcileMutation(marker);
+      if (result) {
+        setUncertain(false);
+        if (result.status === "recorded" && success) finish(success);
+        if (submitted.current?.key === marker.key) submitted.current = undefined;
+      }
+      return result;
+    } finally {
+      inFlight.current = false;
+      setVerifying(false);
+    }
+  };
+
+  function open(navigate: () => void) {
+    if (isBusy()) return;
+    departing.current = true;
+    navigate();
+  }
+
+  const feedback = message || (uncertain && pending ? "The result is unconfirmed. Verify the previous change before making another." : "");
+  return { send, disabled, stale, pending, busy, isBusy, verify, open, errorFields, setErrorFields,
+    requestClose() { if (!isBusy()) close(); },
     clear(field: keyof NonNullable<AccountApiError["fieldErrors"]>) {
       if (errorFields?.[field]) setErrorFields({ ...errorFields, [field]: undefined });
     },
     reset() { setStale(false); setMessage(""); },
-    feedback: message ? <Feedback text={message} /> : null };
+    feedback: feedback ? <Feedback text={feedback} /> : null };
 }
 
 export function confirmPlan(title: string, text: string, action: string, confirm: () => void, destructive = false) {

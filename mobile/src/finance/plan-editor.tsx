@@ -75,7 +75,7 @@ function Editor({ item, reload }: { item?: Template; reload?: () => Promise<Temp
   const selectedSubcategory = selected?.subcategories.find((row) => row.id === draft.subcategoryId);
   const input = normalize(draft);
   const dirty = JSON.stringify(input) !== JSON.stringify(baseline ? planDraft(baseline) : blank) || (!baseline && type !== "BILL");
-  const save = usePlanSave(closePlanScreen, dirty);
+  const save = usePlanSave(closePlanScreen, { dirty });
   const command: PlanMutation = baseline ? { operation: "plan.update", type, id: baseline.id, revision: baseline.revision, input }
     : { operation: "plan.create", type, input };
   const matchesPending = scope.canRetryMutation(command);
@@ -134,13 +134,11 @@ function Editor({ item, reload }: { item?: Template; reload?: () => Promise<Temp
     } finally { setRefreshing(false); }
   }
 
-  return <DetailFrame title={baseline ? "Edit planned item" : "Add planned item"} close={closePlanScreen}
+  return <DetailFrame title={baseline ? "Edit planned item" : "Add planned item"} close={save.requestClose} closeDisabled={save.busy}
     closeLabel="Close" keyboardForm footer={<Action label={scope.savingWrite ? "Saving…" :
       matchesPending ? "Retry same save" : "Save"} kind="primary"
       disabled={save.disabled(command) || (!dirty && !!baseline)} onPress={submit} />}>
-    <PendingPlanNotice onRecorded={(operation) => {
-      if (operation === command.operation && matchesPending) save.finish(success);
-    }} />
+    <PendingPlanNotice verify={save.verify} open={save.open} />
     {save.feedback}
     {save.stale && <Card title="Review current plan">
       {baseline && !latest && <Action label={refreshing ? "Refreshing…" : "Load current plan"} disabled={refreshing}
@@ -188,7 +186,7 @@ function Editor({ item, reload }: { item?: Template; reload?: () => Promise<Temp
       {categories.isPending && <Feedback text="Loading categories…" busy />}
       {categories.isError && <Feedback text="Couldn’t refresh categories." retry={() => void categories.refetch()} />}
       <Action label="Manage categories" kind="text" disabled={scope.savingWrite || save.pending} onPress={() =>
-        router.push({ pathname: "/manage-categories", params: { type: categoryType } })} />
+        save.open(() => router.push({ pathname: "/manage-categories", params: { type: categoryType } }))} />
     </Card>
     <Card title="Optional details">
       <Field label="Source" value={draft.source ?? ""} onChangeText={(text) => update("source", text)}

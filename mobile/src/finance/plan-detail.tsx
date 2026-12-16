@@ -47,17 +47,21 @@ export default function PlanDetailScreen() {
   const query = month ? monthly : template;
   const [stage, setStage] = useState<{ kind: "generate" | "link"; item: MonthlyPlan }>();
 
+  const save = usePlanSave(closePlanScreen, { active: !stage, detail: type && id ? { type, id, month } : undefined });
+
   if (scope.ready && type && id && (!params.month || month) && query.data) {
     if (stage) return <HandlePlan kind={stage.kind} item={stage.item} currency={query.data.currency}
       back={() => setStage(undefined)} refresh={async () => { const result = await query.refetch(); if (!result.isError) setStage(undefined); }} />;
     if (month && monthly.data) return <MonthlyDetails item={monthly.data.item} currency={monthly.data.currency}
-      fetching={query.isFetching} refresh={query.refetch} failed={query.isError}
+      save={save} fetching={query.isFetching} refresh={query.refetch} failed={query.isError}
       start={(kind) => setStage({ kind, item: monthly.data.item })} />;
     if (!month && template.data) return <TemplateDetails item={template.data.item} currency={template.data.currency}
-      fetching={query.isFetching} failed={query.isError} refresh={query.refetch} />;
+      save={save} fetching={query.isFetching} failed={query.isError} refresh={query.refetch} />;
   }
 
-  return <DetailFrame title="Planned item" close={closePlanScreen}>
+  return <DetailFrame title="Planned item" close={save.requestClose} closeDisabled={save.busy}>
+    <PendingPlanNotice verify={save.verify} open={save.open} />
+    {save.feedback}
     {!scope.ready ? <FinancialSessionMessage /> : !type || !id || (params.month && !month)
       ? <Feedback text="This planned item is unavailable." />
       : query.isPending ? <Feedback text="Loading planned item…" busy />
@@ -65,7 +69,7 @@ export default function PlanDetailScreen() {
   </DetailFrame>;
 }
 
-type ReadProps = { currency: string; fetching: boolean; failed: boolean; refresh: () => Promise<unknown> };
+type ReadProps = { save: ReturnType<typeof usePlanSave>; currency: string; fetching: boolean; failed: boolean; refresh: () => Promise<unknown> };
 
 function PlanDetailsCard({ item, currency }: { item: MonthlyPlan | Template; currency: string }) {
   const month = "month" in item ? item : undefined;
@@ -78,6 +82,7 @@ function PlanDetailsCard({ item, currency }: { item: MonthlyPlan | Template; cur
       <Copy>{formatPeriod(month.month)}</Copy>
       <Copy>Scheduled {formatLocalDate(month.scheduledDate)}</Copy>
       <StatusLine text={planStatuses[month.status]} />
+      {!item.isActive && <StatusLine text="Inactive recurring plan" />}
       {actual && <Metric label="Actual amount" value={formatMoney(actual.amount, currency)} />}
     </> : <>
       <Copy>{item.type === "BILL" ? "Due" : "Expected"} on day {item.day} each month</Copy>
@@ -89,8 +94,7 @@ function PlanDetailsCard({ item, currency }: { item: MonthlyPlan | Template; cur
   </Card>;
 }
 
-function TemplateDetails({ item, currency, fetching, failed, refresh }: ReadProps & { item: Template }) {
-  const save = usePlanSave(closePlanScreen);
+function TemplateDetails({ item, currency, fetching, failed, refresh, save }: ReadProps & { item: Template }) {
   const target = { type: item.type, id: item.id, revision: item.lifecycleRevision };
   const remove: PlanMutation = { ...target, operation: "plan.delete" };
   const lifecycle: PlanMutation = { ...target, operation: "plan.lifecycle", active: !item.isActive };
@@ -98,13 +102,13 @@ function TemplateDetails({ item, currency, fetching, failed, refresh }: ReadProp
   const history = item.occurrenceCount === 1 ? "1 monthly occurrence" : item.occurrenceCount + " monthly occurrences";
   const refreshDetails = () => { void refresh().then(save.reset); };
 
-  return <DetailFrame title={planLabel[item.type] + " plan"} close={closePlanScreen}>
-    <PendingPlanNotice />
+  return <DetailFrame title={planLabel[item.type] + " plan"} close={save.requestClose} closeDisabled={save.busy}>
+    <PendingPlanNotice verify={save.verify} open={save.open} />
     {save.feedback}
     {(failed || save.stale) && <Feedback text="Refresh before confirming changes." retry={refreshDetails} />}
     <PlanDetailsCard item={item} currency={currency} />
     <Action label="Edit plan" kind="primary" disabled={fetching || failed || save.disabled()} onPress={() =>
-      router.push({ pathname: "/plan-editor", params: { type: item.type, id: item.id } })} />
+      save.open(() => router.push({ pathname: "/plan-editor", params: { type: item.type, id: item.id } }))} />
     <Action label={label} disabled={fetching || failed || save.disabled(lifecycle)} onPress={() => confirmPlan(label + " plan?",
       item.isActive ? "This removes the plan from active monthly planning and its forecast totals. Existing monthly handling and actual transactions are kept."
         : "This returns the plan to active monthly planning and its forecast totals. Existing monthly handling and actual transactions are kept.",
@@ -115,10 +119,9 @@ function TemplateDetails({ item, currency, fetching, failed, refresh }: ReadProp
   </DetailFrame>;
 }
 
-function MonthlyDetails({ item, currency, fetching, failed, refresh, start }: ReadProps & {
+function MonthlyDetails({ item, currency, fetching, failed, refresh, start, save }: ReadProps & {
   item: MonthlyPlan; start: (kind: "generate" | "link") => void;
 }) {
-  const save = usePlanSave(closePlanScreen);
   const actual = item.occurrence?.transaction;
   const mark = item.type === "BILL" ? "Mark as paid" : "Mark as received";
   const target = { type: item.type, id: item.id, month: item.month, revision: item.monthRevision };
@@ -128,8 +131,8 @@ function MonthlyDetails({ item, currency, fetching, failed, refresh, start }: Re
     : item.occurrence?.origin === "LINKED" ? "This removes monthly handling and keeps the existing transaction."
       : "This deletes the generated transaction and removes handling for this month.";
   const blocked = fetching || failed;
-  return <DetailFrame title="Monthly planned item" close={closePlanScreen}>
-    <PendingPlanNotice />
+  return <DetailFrame title="Monthly planned item" close={save.requestClose} closeDisabled={save.busy}>
+    <PendingPlanNotice verify={save.verify} open={save.open} />
     {save.feedback}
     {(failed || save.stale) && <Feedback text="Refresh before confirming changes." retry={() => { void refresh().then(save.reset); }} />}
     <PlanDetailsCard item={item} currency={currency} />
@@ -138,15 +141,16 @@ function MonthlyDetails({ item, currency, fetching, failed, refresh, start }: Re
       {actual && <>
         <Copy>{[formatLocalDate(actual.localDate), actual.category, actual.subcategory, actual.source].filter(Boolean).join(" · ")}</Copy>
         {actual.note && <Copy selectable>{actual.note}</Copy>}
-        <Action label="View associated transaction" onPress={() => router.push({ pathname: "/transaction-detail", params: { id: actual.id } })} />
+        <Action label="View associated transaction" disabled={save.busy}
+          onPress={() => save.open(() => router.push({ pathname: "/transaction-detail", params: { id: actual.id } }))} />
       </>}
       <Action label="Undo monthly handling" kind="danger" disabled={blocked || !item.canUndo || save.disabled(undo)}
         onPress={() => confirmPlan("Undo monthly handling?", item.name + " · " + formatPeriod(item.month) + "\n\n" + outcome,
           "Undo handling", () => void save.send(undo, "Monthly handling undone."), !!actual && item.occurrence?.origin !== "LINKED")} />
     </Card>}
     {!item.occurrence && item.canHandle && <>
-      <Action label={mark} kind="primary" disabled={blocked || save.disabled()} onPress={() => start("generate")} />
-      <Action label="Link existing transaction" disabled={blocked || save.disabled()} onPress={() => start("link")} />
+      <Action label={mark} kind="primary" disabled={blocked || save.disabled()} onPress={() => { if (!save.isBusy()) start("generate"); }} />
+      <Action label="Link existing transaction" disabled={blocked || save.disabled()} onPress={() => { if (!save.isBusy()) start("link"); }} />
       <Action label="Skip this month" kind="text" disabled={blocked || save.disabled(skip)} onPress={() => confirmPlan("Skip this month?",
         item.name + " · " + formatPeriod(item.month) + "\n\n" +
         (item.status === "passed" ? "This records a skip in a completed month. Actuals and totals stay the same."
@@ -175,7 +179,7 @@ function HandlePlan({ item, kind, currency, back, refresh }: HandlingProps & { k
   const link = kind === "link";
   const target = { type: item.type, id: item.id, month: item.month, revision: item.monthRevision };
   const dirty = Boolean(selected || amount !== item.amount || note || date !== item.defaultActualDate);
-  const save = usePlanSave(closePlanScreen, dirty);
+  const save = usePlanSave(closePlanScreen, { dirty, onBack: back });
   const candidates = useInfiniteQuery({
     queryKey: ["finance", "planned", "candidates", target],
     queryFn: ({ signal, pageParam }) => scope.planCandidates({ ...target, cursor: pageParam ?? undefined }, signal),
@@ -201,12 +205,13 @@ function HandlePlan({ item, kind, currency, back, refresh }: HandlingProps & { k
     void save.send(command, success);
   }
 
+  const { isBusy, open } = save;
   const close = useCallback(() => {
-    if (scope.savingWrite) return;
+    if (isBusy()) return;
     if (Keyboard.isVisible()) { Keyboard.dismiss(); return; }
-    if (dirty) confirmPlan("Discard changes?", "The current draft will be cleared. An interrupted submission can still be verified.", "Discard", back, true);
-    else back();
-  }, [scope.savingWrite, dirty, back]);
+    if (dirty) confirmPlan("Discard changes?", "The current draft will be cleared. An interrupted submission can still be verified.", "Discard", () => open(back), true);
+    else open(back);
+  }, [isBusy, open, dirty, back]);
 
   useFocusEffect(useCallback(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => { close(); return true; });
@@ -215,19 +220,18 @@ function HandlePlan({ item, kind, currency, back, refresh }: HandlingProps & { k
 
   const matchesPending = !!command && scope.canRetryMutation(command);
   const reset = () => {
+    if (save.isBusy()) return;
     if (dirty) confirmPlan("Discard this confirmation?", "Review the latest plan before starting a new confirmation. This clears the current selection and draft.",
-      "Discard and refresh", () => void refresh(), true);
+      "Discard and refresh", () => { if (!save.isBusy()) void refresh(); }, true);
     else void refresh();
   };
   return <DetailFrame title={link ? "Link transaction" : item.type === "BILL" ? "Mark as paid" : "Mark as received"}
-    close={close} keyboardForm={!link}
+    close={close} closeDisabled={save.busy} keyboardForm={!link}
     footer={<Action label={scope.savingWrite ? "Saving…" : matchesPending ? "Retry same submission"
       : link ? "Confirm link" : "Confirm actual transaction"} kind="primary"
       disabled={!scope.ready || !command || save.disabled(command) || candidateStale || (link && (candidates.isFetching || candidates.isError))}
       onPress={submit} />}>
-    <PendingPlanNotice onRecorded={(operation) => {
-      if (command && operation === command.operation && matchesPending) save.finish(success);
-    }} />
+    <PendingPlanNotice verify={save.verify} open={save.open} />
     {save.feedback}
     {(save.stale || candidateStale) && <Feedback text="The plan or its eligible transactions changed. Go back to review the current details." retry={reset} />}
     <Card title={item.name}>

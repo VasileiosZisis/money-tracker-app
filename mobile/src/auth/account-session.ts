@@ -449,7 +449,8 @@ export function createAccountSession(
     const marker = lifecycle.pendingWrite;
     if (snapshot.account?.setupStatus !== "COMPLETE" || lifecycle.savingWrite || marker?.key !== requested.key ||
       mutationMarker(marker) !== mutationMarker(requested) ||
-      (mutationMarker(marker) && mutationMarker(requested) && marker.operation !== requested.operation)) return false;
+      (mutationMarker(marker) && mutationMarker(requested) &&
+        (marker.operation !== requested.operation || marker.payload !== requested.payload))) return false;
     lifecycle.savingWrite = true;
     publish({});
     try {
@@ -481,6 +482,7 @@ export function createAccountSession(
       pendingMutation: mutationMarker(lifecycle.pendingWrite) ? lifecycle.pendingWrite : null,
       savingExpense: lifecycle.savingWrite,
       savingWrite: lifecycle.savingWrite,
+      isWriteBusy: () => current !== lifecycle || lifecycle.savingWrite,
       canRetryExpense: (input: ExpenseInput) => lifecycle.writeAttempt?.serialized === JSON.stringify(input),
       saveExpense: (input: ExpenseInput, newKey: () => string) => saveExpense(lifecycle, input, newKey),
       reconcileExpense: (marker: PendingExpense) => reconcileWrite(lifecycle, marker),

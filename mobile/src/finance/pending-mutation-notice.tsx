@@ -1,9 +1,15 @@
 import { useState } from "react";
 import type { FinanceMutationOperation } from "@/auth/account-api";
+import type { FinancialScope } from "@/auth/account-session";
+import type { PendingMutation } from "@/auth/session-storage";
 import { Action, Card, Copy } from "@/components/native-ui";
 import { useFinance } from "./finance-context";
 
-export function PendingMutationNotice({ onRecorded }: {
+export type ReconcileMutation = FinancialScope["reconcileMutation"];
+
+export function PendingMutationNotice({ onRecorded, verify, recordedMessage }: {
+  recordedMessage?: (marker: PendingMutation) => string | undefined;
+  verify?: ReconcileMutation;
   onRecorded?: (operation: FinanceMutationOperation, id: string) => void;
 }) {
   const { scope } = useFinance();
@@ -17,8 +23,8 @@ export function PendingMutationNotice({ onRecorded }: {
     if (!pending) return;
     setFeedback(undefined);
     try {
-      const result = await scope.reconcileMutation(pending);
-      const text = result ? result.status === "recorded" ? "The previous change was recorded."
+      const result = await (verify ?? scope.reconcileMutation)(pending);
+      const text = result ? result.status === "recorded" ? recordedMessage?.(pending) ?? "The previous change was recorded."
         : "The previous change was not recorded. You can try again." : "Couldn’t verify the previous change. Try again.";
       setFeedback({ key: pending.key, text });
       if (result && result.status === "recorded") onRecorded?.(pending.operation, result.id);

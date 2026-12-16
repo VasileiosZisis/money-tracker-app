@@ -229,6 +229,13 @@ edit, activation, occurrence generation, eligible linking, skip, undo and
 deletion. Duplicate attempts leave one correct occurrence and transaction
 result. Actuals, reserves, and projections retain their existing meanings.
 
+The independent review follow-up separates inactive recurring status from
+historical handling in Monthly details. Planned confirmations use the
+persisted command and operation key for recovery. A recorded direct action
+can complete from its matching detail after restart, including when a delete
+removed the underlying plan. Closed receipts clear uncertainty and allow a
+new confirmation. The physical owner review remains open.
+
 ### E — Insights
 
 Expose existing historical analysis server-side and build touch-friendly

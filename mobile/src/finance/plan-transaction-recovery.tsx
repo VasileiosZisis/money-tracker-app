@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { usePreventRemove } from "expo-router";
 import { Action, Card, Copy, DetailFrame, Feedback, MoneyRow } from "@/components/native-ui";
 import { useFinance } from "./finance-context";
 import { formatLocalDate, formatMoney, formatPeriod } from "./format";
@@ -10,6 +11,10 @@ export default function PlanTransactionRecovery() {
   const { scope } = useFinance();
   const marker = scope.pendingExpense;
   const [message, setMessage] = useState("");
+  usePreventRemove(true, ({ repeat }) => {
+    if (!scope.isWriteBusy()) repeat();
+  });
+  const close = () => { if (!scope.isWriteBusy()) closePlanScreen(); };
   const history = useQuery({
     queryKey: ["finance", "transactions", "planning-recovery", marker?.key],
     queryFn: ({ signal }) => scope.transactions({ month: marker?.month }, signal),
@@ -17,7 +22,7 @@ export default function PlanTransactionRecovery() {
   });
 
   async function verify() {
-    if (!marker || !history.isSuccess || history.isFetching) return;
+    if (scope.isWriteBusy() || !marker || !history.isSuccess || history.isFetching) return;
     try {
       const result = await scope.reconcileExpense(marker);
       setMessage(!result ? "Couldn’t verify the previous transaction. Try again."
@@ -26,7 +31,7 @@ export default function PlanTransactionRecovery() {
     } catch { /* The financial session changed. */ }
   }
 
-  return <DetailFrame title="Verify transaction" close={closePlanScreen}>
+  return <DetailFrame title="Verify transaction" close={close} closeDisabled={scope.savingWrite}>
     {!scope.ready ? <FinancialSessionMessage /> : <>
       {!!message && <Copy accessibilityLiveRegion="polite">{message}</Copy>}
       {!!marker && <>
@@ -43,7 +48,7 @@ export default function PlanTransactionRecovery() {
         <Action label="Check previous save" kind="primary" disabled={!history.isSuccess || history.isFetching || scope.savingWrite}
           onPress={() => void verify()} />
       </>}
-      {!marker && <Action label="Return to Planned" onPress={closePlanScreen} />}
+      {!marker && <Action label="Return to Planned" onPress={close} />}
     </>}
   </DetailFrame>;
 }

@@ -277,6 +277,81 @@ test("Phase D stores the plan command before dispatch and only retries its exact
   assert.equal(restarted.saved(), tokens("b").refreshToken);
 });
 
+test("Phase D resolves each direct action from the exact receipt after restart", async (t) => {
+  const { recordedPlanMessage, planReceiptFeedback } = await import("../src/finance/plan-receipt.ts");
+  const target = { type: "BILL", id: "fixture-plan" };
+  const revision = "a".repeat(64);
+  const month = "2026-01";
+  const actions = [
+    [{ operation: "plan.skip", ...target, revision, month }, "Plan skipped for this month."],
+    [{ operation: "plan.undo", ...target, revision, month }, "Monthly handling undone."],
+    [{ operation: "plan.lifecycle", ...target, revision, active: true }, "Plan activated."],
+    [{ operation: "plan.lifecycle", ...target, revision, active: false }, "Plan deactivated."],
+    [{ operation: "plan.delete", ...target, revision }, "Plan deleted."],
+  ];
+  for (const [command, success] of actions) {
+    for (const status of ["recorded", "closed"]) {
+      await t.test(success + " " + status, async (t) => {
+        const payload = JSON.stringify(command);
+        const marker = { key: expenseKey, operation: command.operation, payload };
+        const f = await fixture(t, { refreshToken: tokens("a").refreshToken, pendingMutation: marker });
+        const pending = deferred();
+        const result = status === "recorded" ? { status, id: "fixture-result" } : { status };
+        f.api.reconcileMutation = t.mock.fn(() => pending.promise);
+        f.api.mutation = t.mock.fn(async () => ({ id: command.id }));
+        await f.session.start();
+        const scope = f.session.getFinancialScope();
+        assert.equal(scope.canRetryMutation(command), true);
+        const detail = { ...target, month: command.month };
+        assert.equal(recordedPlanMessage(marker, undefined, detail), success);
+        assert.equal(planReceiptFeedback(marker), success);
+        assert.equal(recordedPlanMessage(marker), undefined);
+        assert.equal(recordedPlanMessage(marker, undefined, { ...detail, id: "different-plan" }), undefined);
+        assert.equal(recordedPlanMessage(marker, undefined, { ...detail, type: "INCOME" }), undefined);
+        assert.equal(recordedPlanMessage(marker, undefined, { ...detail, month: "2026-02" }), undefined);
+        const submitted = { key: marker.key, payload, success };
+        assert.equal(recordedPlanMessage(marker, submitted), success);
+        assert.equal(recordedPlanMessage(marker, { ...submitted, key: "another-key" }, detail), undefined);
+        const changed = { ...command, revision: "b".repeat(64) };
+        assert.equal(recordedPlanMessage(marker, { ...submitted, payload: JSON.stringify(changed) }, detail), undefined);
+        assert.equal(recordedPlanMessage({ ...marker, operation: "plan.generate" }, submitted, detail), undefined);
+        assert.deepEqual(await scope.reconcileMutation({ ...marker, payload: JSON.stringify(changed) }), false);
+        assert.equal(f.api.reconcileMutation.mock.callCount(), 0);
+
+        const verifying = scope.reconcileMutation(marker);
+        assert.equal(scope.isWriteBusy(), true, "Navigation guard sees verification before the next render");
+        assert.deepEqual(await scope.saveMutation(command, () => assert.fail("Cannot reserve a key during verification")), { status: "busy" });
+        pending.resolve(result);
+        assert.deepEqual(await verifying, result);
+        assert.equal(scope.isWriteBusy(), false);
+        assert.equal(f.session.getFinancialScope().pendingMutation, null);
+        assert.equal(scope.canRetryMutation(command), false);
+        if (status === "closed") {
+          const newKey = "a61b84f6-22c8-4efa-b8f0-04e19d8055a1";
+          assert.equal((await scope.saveMutation(changed, () => newKey)).status, "saved");
+          assert.deepEqual(f.api.mutation.mock.calls[0].arguments.slice(0, 2), [changed, newKey]);
+        }
+      });
+    }
+  }
+});
+
+test("Phase D does not complete a different draft with a recorded receipt", async () => {
+  const { recordedPlanMessage } = await import("../src/finance/plan-receipt.ts");
+  const command = { operation: "plan.create", type: "BILL", input: { name: "Original", amount: "12.25", day: 1 } };
+  const payload = JSON.stringify(command);
+  const marker = { operation: command.operation, key: expenseKey, payload };
+  const submitted = { key: expenseKey, payload, success: "Plan added." };
+  assert.equal(recordedPlanMessage(marker, submitted), "Plan added.");
+  assert.equal(recordedPlanMessage(marker), undefined, "A new editor never claims a receipt just because it has the same operation");
+  assert.equal(recordedPlanMessage(marker, {
+    ...submitted, payload: JSON.stringify({ ...command, input: { ...command.input, amount: "12.26" } }),
+  }), undefined);
+  const lifecycle = { operation: "plan.lifecycle", type: "BILL", id: "fixture-plan", revision: "a".repeat(64), active: false };
+  assert.equal(recordedPlanMessage({ ...marker, operation: lifecycle.operation, payload: JSON.stringify(lifecycle) },
+    { key: expenseKey, payload: JSON.stringify({ ...lifecycle, active: true }), success: "Plan activated." }), undefined);
+});
+
 test("after restart, interrupted record writes must be verified before replacement", async (t) => {
   const revision = "a".repeat(64);
   const cases = [

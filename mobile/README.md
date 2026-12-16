@@ -164,6 +164,14 @@ generated, linked and skipped undo, template deletion with retained actuals,
 and refresh after changing an open confirmation in the other client. Review
 the [Phase D API contract](../docs/MOBILE_AUTH_API.md#phase-d-planned).
 
+For the independent-review follow-up, check **Inactive recurring plan** and
+the historical occurrence status together. Interrupt skip, undo, activation,
+deactivation and deletion. Check both recorded and closed outcomes, including
+after restart. Verify another command with an unrelated form open and confirm
+its draft stays visible. During verification, try header Back, Android Back
+and View associated transaction. After a closed receipt, confirm again and
+verify the app uses the current revision and a fresh operation key.
+
 ## Run locally
 
 Use Node.js LTS (22.13 or newer) and npm. From the repository root:
