@@ -9,10 +9,12 @@ import { useFinance } from "@/finance/finance-context";
 import { formatLocalDate, formatMoney, formatPeriod } from "@/finance/format";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { FinancialSessionMessage } from "@/finance/read-states";
+import { useShowSuccessNotice } from "@/finance/success-notice-provider";
 
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { scope, account, showExpenseNotice } = useFinance();
+  const { scope, account } = useFinance();
+  const showSuccess = useShowSuccessNotice();
   const [notice, setNotice] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -50,7 +52,7 @@ export default function TransactionDetailScreen() {
       if (result.status === "saved") {
         submitting.current = false;
         allowClose();
-        showExpenseNotice("Transaction deleted.");
+        showSuccess("Transaction deleted.");
         close();
       } else if (result.status === "rejected" && (result.error.code === "STALE_RECORD" || result.error.code === "RECORD_NOT_FOUND")) {
         setNotice("The transaction changed. Review the current details before deleting.");

@@ -8,6 +8,7 @@ import { Action, Card, Copy, DetailFrame, Feedback, Field, Segments } from "@/co
 import { useFinance } from "@/finance/finance-context";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { FinancialSessionMessage } from "@/finance/read-states";
+import { useShowSuccessNotice } from "@/finance/success-notice-provider";
 
 type SubcategoryDraft = { id: string; name: string; removed?: boolean; added?: boolean };
 const types = ["Expense", "Income"] as const;
@@ -49,7 +50,8 @@ export default function CategoryEditorScreen() {
 }
 
 function CategoryEditor({ record, initialType }: { record?: CategoryDetail; initialType: TransactionType }) {
-  const { scope, showExpenseNotice } = useFinance();
+  const { scope } = useFinance();
+  const showSuccess = useShowSuccessNotice();
   const [baseline, setBaseline] = useState(record);
   const [type, setType] = useState(initialType);
   const [name, setName] = useState(record?.name ?? "");
@@ -100,7 +102,7 @@ function CategoryEditor({ record, initialType }: { record?: CategoryDetail; init
   function finishSave(message: string) {
     setLeaving(true);
     disablePrevention();
-    showExpenseNotice(message);
+    showSuccess(message);
     closeEditor();
   }
 

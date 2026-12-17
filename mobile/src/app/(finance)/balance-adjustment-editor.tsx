@@ -12,6 +12,7 @@ import { useFinance } from "@/finance/finance-context";
 import { adjacentMonth, formatMoney, formatPeriod } from "@/finance/format";
 import { PendingMutationNotice } from "@/finance/pending-mutation-notice";
 import { FinancialSessionMessage } from "@/finance/read-states";
+import { useShowSuccessNotice } from "@/finance/success-notice-provider";
 
 function closeEditor() {
   Keyboard.dismiss();
@@ -34,7 +35,8 @@ export default function BalanceAdjustmentEditorScreen() {
 }
 
 function Editor({ id, record }: { id?: string; record?: Adjustment }) {
-  const { scope, account, showExpenseNotice } = useFinance();
+  const { scope, account } = useFinance();
+  const showSuccess = useShowSuccessNotice();
   const query = useBalanceAdjustments();
   const latestCompletedMonth = adjacentMonth(account.currentMonth, -1);
   const [baseline, setBaseline] = useState(record);
@@ -74,7 +76,7 @@ function Editor({ id, record }: { id?: string; record?: Adjustment }) {
   function finish(text: string) {
     setLeaving(true);
     disablePrevention();
-    showExpenseNotice(text);
+    showSuccess(text);
     closeEditor();
   }
 

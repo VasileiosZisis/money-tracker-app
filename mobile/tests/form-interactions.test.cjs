@@ -5,6 +5,43 @@ const { fitsFormViewport, revealFieldOffset } = require("../src/components/form-
 const { revalidateAdjustmentField, validateAdjustmentDraft } = require("../src/finance/adjustment-draft.ts");
 const { validateCustomBalanceRange } = require("../src/finance/balance-range-draft.ts");
 const { emptyExpense, expenseErrorsAfterEdit, prepareExpense } = require("../src/finance/expense-draft.ts");
+const { claimSuccessNotice, dismissSuccessNotice, visibleSuccessNotice } = require("../src/finance/success-notice.ts");
+
+test("plan editor confirmation waits for the focused detail and stays scoped to it", () => {
+  const notice = { message: "Plan updated.", source: "plan-editor-1", target: "plan-detail-1" };
+  const queued = { notice };
+  assert.equal(visibleSuccessNotice(queued, "plan-editor-1", true), undefined);
+  assert.equal(visibleSuccessNotice(queued, "workspaces-1", false), undefined);
+  assert.equal(visibleSuccessNotice(queued, "plan-detail-1", false), undefined);
+  assert.equal(visibleSuccessNotice(queued, "workspaces-1", true), undefined);
+  assert.strictEqual(visibleSuccessNotice(queued, "plan-detail-1", true), notice);
+  const delivered = claimSuccessNotice(queued, notice, "plan-detail-1");
+  assert.equal(delivered.destination, "plan-detail-1");
+  assert.strictEqual(claimSuccessNotice(delivered, notice, "plan-detail-1"), delivered);
+  assert.equal(visibleSuccessNotice(delivered, "workspaces-1", true), undefined);
+  assert.equal(visibleSuccessNotice(delivered, "plan-detail-2", true), undefined);
+});
+
+test("recorded plan actions deliver their action-specific message to the workspace", () => {
+  for (const message of ["Plan activated.", "Plan deactivated.", "Plan deleted.", "Monthly handling undone."]) {
+    const notice = { message, source: "plan-detail-1" };
+    const queued = { notice };
+    assert.equal(visibleSuccessNotice(queued, "workspaces-1", false), undefined);
+    const delivered = claimSuccessNotice(queued, notice, "workspaces-1", "workspaces-1:Planned");
+    assert.equal(visibleSuccessNotice(delivered, "workspaces-1", true, "workspaces-1:Planned").message, message);
+    assert.equal(visibleSuccessNotice(delivered, "workspaces-1", true, "workspaces-1:Dashboard"), undefined);
+    assert.equal(dismissSuccessNotice(delivered, notice), undefined);
+  }
+});
+
+test("a delayed dismissal cannot clear the next confirmation, including identical messages", () => {
+  const previous = { message: "Transaction updated.", source: "edit-transaction-1" };
+  const next = { ...previous };
+  const queued = { notice: next };
+  assert.strictEqual(dismissSuccessNotice(queued, previous), queued);
+  assert.strictEqual(claimSuccessNotice(queued, previous, "transaction-detail-1"), queued);
+  assert.equal(claimSuccessNotice(queued, next, "transaction-detail-1").destination, "transaction-detail-1");
+});
 
 test("focused form fields scroll only as far as the visible viewport requires", () => {
   assert.equal(revealFieldOffset(0, 0, 500, 94), 0);

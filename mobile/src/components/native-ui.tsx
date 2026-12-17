@@ -6,6 +6,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useDestinationSuccessNotice } from "@/finance/success-notice-provider";
 import { useAppearance } from "@/theme/appearance";
 import { tokens, type Palette } from "@/theme/colors";
 import { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } from "./amount-layout";
@@ -46,6 +47,20 @@ export function Copy({ variant = "body", tone = "foreground", style, ...props }:
   return <Text {...props} style={[{ color: palette[tone], fontSize: size, fontFamily: fontsLoaded ?
     numeric ? "JetBrainsMono_500Medium" : bold ? "Inter_600SemiBold" : "Inter_400Regular" : undefined,
     fontWeight: !fontsLoaded && bold ? "600" : undefined, fontVariant: numeric ? ["tabular-nums"] : undefined }, style]} />;
+}
+
+export function SuccessBanner({ inset = false, workspace }: { inset?: boolean; workspace?: string }) {
+  const { palette } = useAppearance();
+  const notice = useDestinationSuccessNotice(workspace);
+  if (!notice) return null;
+  return <View style={{ backgroundColor: palette.surface, borderColor: palette.success,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.control, overflow: "hidden",
+    ...(inset && { marginHorizontal: tokens.space.gutter, marginTop: tokens.space.related }) }}>
+    <Copy variant="heading" tone="success" accessibilityLiveRegion="polite" testID="financial-success-banner"
+      style={{ backgroundColor: palette.accent, paddingVertical: tokens.space.related, paddingHorizontal: tokens.space.gutter }}>
+      {notice.message}
+    </Copy>
+  </View>;
 }
 
 export function Card({ title, children, inset, trailing, compact, stackHeader }: PropsWithChildren<{
@@ -419,6 +434,7 @@ export function DetailFrame({ title, close, footer, children, closeLabel = "Back
         <View style={{ flex: 1 }}><Copy variant="title" accessibilityRole="header">{title}</Copy></View>
       </View>
       {preview && <PreviewLabel />}
+      <SuccessBanner inset />
       {keyboardForm ? <FormScrollView ref={contentRef} style={styles.formViewport} contentContainerStyle={styles.content}>
         {children}
       </FormScrollView> : <Content ref={contentRef} keyboardDismissMode="on-drag">{children}</Content>}

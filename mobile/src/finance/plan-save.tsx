@@ -10,6 +10,7 @@ import { useFinance } from "./finance-context";
 import { PendingMutationNotice, type ReconcileMutation } from "./pending-mutation-notice";
 import { formatPeriod } from "./format";
 import { planReceiptFeedback, recordedPlanMessage, type PlanDetailTarget, type SubmittedPlan } from "./plan-receipt";
+import { useShowSuccessNotice } from "./success-notice-provider";
 
 export function PendingPlanNotice({ verify, open }: { verify?: ReconcileMutation; open?: (navigate: () => void) => void }) {
   const { scope } = useFinance();
@@ -34,7 +35,8 @@ export function closePlanScreen() {
 export function usePlanSave(close: () => void, { dirty = false, active = true, detail, onBack }: {
   dirty?: boolean; active?: boolean; detail?: PlanDetailTarget; onBack?: () => void;
 } = {}) {
-  const { scope, showExpenseNotice } = useFinance();
+  const { scope } = useFinance();
+  const showSuccess = useShowSuccessNotice();
   const [message, setMessage] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [errorFields, setErrorFields] = useState<AccountApiError["fieldErrors"]>();
@@ -74,7 +76,7 @@ export function usePlanSave(close: () => void, { dirty = false, active = true, d
     departing.current = true;
     setLeaving(true);
     release();
-    showExpenseNotice(success);
+    showSuccess(success);
     close();
   }
 

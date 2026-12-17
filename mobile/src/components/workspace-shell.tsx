@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren } from "react";
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from "react";
 import {
   AccessibilityInfo, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
   type NativeScrollEvent, type NativeSyntheticEvent,
@@ -59,9 +59,9 @@ function useDrawerPan({ fromOpen, enabled, width, offset, origin, show, finish }
     }), [enabled, finish, fromOpen, offset, origin, show, width]);
 }
 
-export function WorkspaceShell({ current, go, add, preview, covered, localDate, pinHeader, notice, children }: PropsWithChildren<{
+export function WorkspaceShell({ current, go, add, preview, covered, localDate, pinHeader, notice, feedback, children }: PropsWithChildren<{
   current: Workspace; go: (workspace: Workspace) => void; add: () => void; preview?: boolean; covered?: boolean;
-  localDate?: string; pinHeader?: boolean; notice?: string;
+  localDate?: string; pinHeader?: boolean; notice?: string; feedback?: ReactNode;
 }>) {
   const { palette } = useAppearance();
   const insets = useSafeAreaInsets();
@@ -208,6 +208,7 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
             {!!notice && <View pointerEvents="none" style={[styles.notice, { backgroundColor: palette.surface, borderColor: palette.border }]}>
               <Copy variant="small" accessibilityLiveRegion="polite" tone="success">{notice}</Copy>
             </View>}
+            {feedback && <View pointerEvents="none" style={styles.feedback}>{feedback}</View>}
           </View>
         </GestureDetector>
         <View style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: palette.background }}>
@@ -285,6 +286,7 @@ export function WorkspaceShell({ current, go, add, preview, covered, localDate, 
 const styles = StyleSheet.create({
   viewport: { flex: 1, overflow: "hidden" },
   header: { position: "absolute", left: 0, right: 0, top: 0, zIndex: 2, borderBottomWidth: StyleSheet.hairlineWidth },
+  feedback: { position: "absolute", bottom: 12, left: 16, right: 16, zIndex: 3 },
   notice: { position: "absolute", bottom: 12, left: 16, right: 16, zIndex: 3, borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   headerRow: { flexDirection: "row", alignItems: "center", paddingRight: 16, paddingLeft: 7, gap: 5, minHeight: 54 },

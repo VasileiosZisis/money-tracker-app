@@ -236,6 +236,18 @@ can complete from its matching detail after restart, including when a delete
 removed the underlying plan. Closed receipts clear uncertainty and allow a
 new confirmation. The physical owner review remains open.
 
+**D-R03 Samsung retest** — On the private fictional account, verify that
+deactivation and activation each show the action-specific success on the
+Manage plans destination. Repeat activation with an after-commit acknowledgement
+interruption. Edit from a plan detail and verify the success appears on the
+same detail when the editor closes. Verify an interrupted skip from an unrelated
+detail and check that the receipt feedback leaves that detail in place. The
+unrelated dirty-draft case remains an automated check. Spot-check a confirmed
+occurrence action and a transaction save with larger system text in Light and
+Dark. The previous owner review observed recorded deletion and undo feedback,
+closed retry, and navigation protection. The readability of activation and
+deactivation feedback and the exact unrelated-detail path remain owner gates.
+
 ### E — Insights
 
 Expose existing historical analysis server-side and build touch-friendly

@@ -824,6 +824,9 @@ amount and the actual transaction amount are labeled separately.
 Template deletion removes its monthly occurrence records and keeps existing
 actual transactions. Shared web and native revisions protect confirmations
 when the plan, selected month, candidate or associated transaction changes.
+Confirmed saves and matched recorded receipts show success feedback on the
+workspace or detail that opens after navigation. In-place receipt checks
+report their outcome where the user verified the change.
 The owner review and release decisions remain open.
 [Phase D acceptance](MOBILE_FEATURE_PARITY_PLAN.md#d--planning)
 

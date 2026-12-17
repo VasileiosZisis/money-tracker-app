@@ -11,6 +11,7 @@ import { emptyExpense, expenseErrorsAfterEdit, matchesHistoryView, prepareExpens
 import { useFinance } from "./finance-context";
 import { formatLocalDate, formatMoney, formatPeriod } from "./format";
 import { FinancialSessionMessage } from "./read-states";
+import { useShowSuccessNotice } from "./success-notice-provider";
 
 const types = ["Expense", "Income"] as const;
 const classificationFields = ["categoryId", "subcategoryId", "localDate"] as const;
@@ -23,7 +24,8 @@ function draftFromTransaction(record: TransactionDetail): ExpenseDraft {
 }
 
 export function TransactionEntry({ record, origin }: { record?: TransactionDetail; origin?: string }) {
-  const { scope, account, entryRecovery, showExpenseNotice, historyViewRef } = useFinance();
+  const { scope, account, entryRecovery, historyViewRef } = useFinance();
+  const showSuccess = useShowSuccessNotice();
   const [baseline, setBaseline] = useState(record);
   const [draft, setDraft] = useState(() => record ? draftFromTransaction(record) : scope.pendingExpense ? entryRecovery.read() ?? emptyExpense : emptyExpense);
   const [errors, setErrors] = useState<ExpenseErrors>({});
@@ -147,9 +149,8 @@ export function TransactionEntry({ record, origin }: { record?: TransactionDetai
         setLeaving(true);
         disablePrevention();
         const message = baseline ? "Transaction updated." : `${typeLabel} saved for ${formatLocalDate(input.localDate)}.`;
-        showExpenseNotice((origin === "Transactions" || record) && historyViewRef.current && !matchesHistoryView(input, historyViewRef.current)
+        showSuccess((origin === "Transactions" || record) && historyViewRef.current && !matchesHistoryView(input, historyViewRef.current)
           ? `${message} It falls outside the current month or filters.` : message);
-        AccessibilityInfo.announceForAccessibility(message);
         if (router.canGoBack()) router.back();
         else router.replace("/dashboard");
       } else if (result.status === "rejected") {
