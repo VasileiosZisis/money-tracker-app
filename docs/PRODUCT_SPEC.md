@@ -827,7 +827,9 @@ when the plan, selected month, candidate or associated transaction changes.
 Confirmed saves and matched recorded receipts show success feedback on the
 workspace or detail that opens after navigation. In-place receipt checks
 report their outcome where the user verified the change.
-The owner review and release decisions remain open.
+The owner accepted the Android development milestone on December 18, 2026,
+with the documented unobserved scenarios open. Production release remains a
+separate decision. [Phase D acceptance evidence](MOBILE_PHASE_D_ACCEPTANCE.md)
 [Phase D acceptance](MOBILE_FEATURE_PARITY_PLAN.md#d--planning)
 
 ## Open Roadmap

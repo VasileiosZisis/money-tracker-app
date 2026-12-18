@@ -12,10 +12,10 @@ checklist items as satisfactory, with no additional visual or interaction
 issues reported. The owner approved the conditional **View full amount**
 accessibility fallback. The owner formally accepted Phase A at
 `a015d644349548d662abda388a68285bff5923fb` and authorized Phase B. The owner
-formally accepted Phase B at `e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca` and
-Phase C at `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985` on `mobile-dev`.
-The owner authorized Phase D implementation from the accepted Phase C baseline. The established verification
-deferrals and release gates remain in effect.
+formally accepted Phase B at `e5bae03df8e5e83ffbad3170e7bd8e0b7d4496ca`,
+Phase C at `ea52f5eb00701fdcf7d6c8162d128ea8ac95f985`, and Phase D at
+`50cbb0c469376910ebcffe6f4798e8fc18596b91` on `mobile-dev`. The established
+verification deferrals and release gates remain in effect.
 
 ## Objective and baseline
 
@@ -217,7 +217,11 @@ release requires separate owner authorization.
 
 ### D — Planning
 
-**Status** — Implementation authorized on `mobile-dev` from `7fbabe6c16cbcf7a1d0898eac14cc6af1e2e6566`. Owner acceptance and production release remain separate.
+**Status** — The owner formally accepted the Android development milestone on
+December 18, 2026, at `50cbb0c469376910ebcffe6f4798e8fc18596b91` on
+`mobile-dev`. The owner approved acceptance with the unobserved scenarios
+left open and the existing platform and production-release gates retained.
+[Acceptance evidence and open observations](MOBILE_PHASE_D_ACCEPTANCE.md)
 
 Add bill and income forms and monthly occurrence handling. Keep both template
 types distinct in shared operations while exposing a coherent Planning
@@ -234,21 +238,14 @@ historical handling in Monthly details. Planned confirmations use the
 persisted command and operation key for recovery. A recorded direct action
 can complete from its matching detail after restart, including when a delete
 removed the underlying plan. Closed receipts clear uncertainty and allow a
-new confirmation. The physical owner review remains open.
-
-**D-R03 Samsung retest** — On the private fictional account, verify that
-deactivation and activation each show the action-specific success on the
-Manage plans destination. Repeat activation with an after-commit acknowledgement
-interruption. Edit from a plan detail and verify the success appears on the
-same detail when the editor closes. Verify an interrupted skip from an unrelated
-detail and check that the receipt feedback leaves that detail in place. The
-unrelated dirty-draft case remains an automated check. Spot-check a confirmed
-occurrence action and a transaction save with larger system text in Light and
-Dark. The previous owner review observed recorded deletion and undo feedback,
-closed retry, and navigation protection. The readability of activation and
-deactivation feedback and the exact unrelated-detail path remain owner gates.
+new confirmation. D-R03 delivers larger confirmation text on the destination
+screen. The owner was satisfied with the revised notification on the Samsung.
+The acceptance record lists the remaining action-specific and device
+observations separately from the owner-confirmed results.
 
 ### E — Insights
+
+**Status** — [Implementation plan submitted for owner review](MOBILE_PHASE_E_INSIGHTS_PLAN.md).
 
 Expose existing historical analysis server-side and build touch-friendly
 charts, text summaries, and independent period/category controls. Use the same
