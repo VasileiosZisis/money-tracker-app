@@ -1,9 +1,10 @@
 # Phase E Insights implementation plan
 
-**For owner review.** Phase D Android development acceptance is recorded at
-`50cbb0c469376910ebcffe6f4798e8fc18596b91`. This proposal requests approval of
-the plan and the two design choices at the end. Implementation and release
-authorization are separate. [Phase D acceptance](MOBILE_PHASE_D_ACCEPTANCE.md)
+**Owner approved.** The owner authorized E1, covering characterization,
+shared server reads, the mobile GET contract and the typed client. The design
+decisions are recorded below. Native UI implementation requires a later
+decision. [Phase D acceptance](MOBILE_PHASE_D_ACCEPTANCE.md) ·
+[E1 verification](MOBILE_PHASE_E1_VERIFICATION.md)
 
 ## Scope and baseline
 
@@ -83,17 +84,17 @@ platform distribution, or changes to forecasting and budgets.
    actual projection starts at the first day of the oldest of 24 completed
    months and ends at the server’s account-local current date, inclusive.
    Preserve Decimal precision across the query adapter, including if structured
-   fields are serialized by the database. Keep existing executor bounds.
-   Measure volume, response time and payload before changing the aggregation
-   shape. An optimization must preserve complete eligible data and the same
-   authoritative values.
+   fields are serialized by the database. E1 groups the eligible rows when
+   the full cent sums fit the builders’ Decimal precision. Above that range
+   the reader supplies ungrouped rows to the same builders. Both paths include
+   the full period and use existing executor bounds.
 3. Keep the API handler thin. Validate through the existing Zod validation
    conventions, authorize with the verified bearer, and use the
    `boundedFinancialGet` pattern. Add DTO validation to the mobile account
    API and expose it through the existing cancellable financial session.
    Use no Prisma types or direct database code in the mobile bundle.
 
-### Proposed mobile API
+### Mobile API
 
 `GET /api/v1/insights?period=6&categoryId=<owned-expense-id>&changeWindow=3`
 
@@ -254,18 +255,16 @@ Add regression tests for the following in the indicated layers.
    [accepted Phase D record](MOBILE_PHASE_D_ACCEPTANCE.md#platform-and-release-gates).
    Owner milestone acceptance and production release remain separate.
 
-## Owner decisions requested
+## Owner-approved design decisions
 
-1. **Initial Monthly result inspection.** Approve the §9.2 proposal to open on
+1. **E-D01 · Initial Monthly result inspection.** Open on
    the current incomplete month when present, with the latest selectable
    completed month as fallback. The typical result and completed statistics
    remain the stable headline while inspecting another point.
-2. **Consistency range scale.** Approve separately scaled Income and Spending
+2. **E-D02 · Consistency range scale.** Use separately scaled Income and Spending
    panels with an explicit scale label and always-visible exact ranges.
-   Section 9.3 also permits a common scale. Independently labeled panels keep
-   smaller ranges legible and support comparing exact amounts through text.
+   Independently labeled panels keep smaller ranges legible and support
+   comparing exact amounts through text.
 
-The approved card order, history choices, formulas, and navigation shell are
-inputs to this plan. The API shape and implementation sequence are proposed
-engineering choices for review. Approval of those choices does not itself
-authorize implementation or release.
+The approved card order, history choices, formulas and navigation shell are
+inputs to this plan. The design decisions govern the later native UI.

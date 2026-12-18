@@ -190,6 +190,59 @@ test("the expense form keeps exact amount strings and validates account-local ca
   assert.deepEqual(Object.keys(invalid.errors).sort(), ["amount", "categoryId", "localDate"]);
 });
 
+test("Insights follows financial session reads and invalidates for actual and category writes", async (t) => {
+  const { session, api } = await fixture(t);
+  const key = ["finance", "insights", 6];
+  const query = { period: 6, changeWindow: 3 };
+  api.insights = t.mock.fn(async () => ({ currency: "EUR" }));
+  api.createExpense = t.mock.fn(async () => ({ id: "expense" }));
+  api.mutation = t.mock.fn(async () => ({ id: "change" }));
+  await session.start();
+  await session.signIn();
+  const scope = session.getFinancialScope();
+  const signal = new AbortController().signal;
+  assert.deepEqual(await scope.insights(query, signal), { currency: "EUR" });
+  assert.deepEqual(api.insights.mock.calls[0].arguments.slice(0, 2), [query, tokens("a").accessToken]);
+  assert.equal(api.insights.mock.calls[0].arguments[3], signal);
+
+  scope.cache.setQueryData(key, { currency: "EUR" });
+  assert.equal((await scope.saveExpense(expense, () => expenseKey)).status, "saved");
+  assert.equal(scope.cache.getQueryState(key).isInvalidated, true);
+  const commands = [
+    [{ operation: "transaction.delete", id: "expense", revision: "revision" }, true],
+    [{ operation: "category.lifecycle", id: "owned", revision: "revision", archived: true }, true],
+    [{ operation: "plan.generate", type: "BILL", id: "plan", month: "2026-01", revision: "rev", amount: "12.50", localDate: "2026-01-01", note: null }, true],
+    [{ operation: "plan.undo", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, true],
+    [{ operation: "plan.skip", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, false],
+    [{ operation: "adjustment.delete", id: "adjustment", revision: "revision" }, false],
+  ];
+  for (const [command, invalidated] of commands) {
+    scope.cache.setQueryData(key, { currency: "EUR" });
+    assert.equal((await scope.saveMutation(command, () => expenseKey)).status, "saved");
+    assert.equal(scope.cache.getQueryState(key).isInvalidated, invalidated, command.operation);
+  }
+  await session.signOut();
+  assert.equal(scope.cache.getQueryData(key), undefined);
+});
+
+test("Insights conservatively invalidates recorded plan recovery but leaves closed recovery fresh", async (t) => {
+  for (const status of ["recorded", "closed"]) {
+    await t.test(status, async (t) => {
+      const { session } = await fixture(t, { refreshToken: tokens("a").refreshToken,
+        pendingMutation: { key: expenseKey, operation: "plan.skip" } }, { api: {
+        reconcileMutation: async () => status === "recorded" ? { status, id: "plan" } : { status },
+      } });
+      await session.start();
+      const scope = session.getFinancialScope();
+      const key = ["finance", "insights", 6];
+      scope.cache.setQueryData(key, { currency: "EUR" });
+      assert.equal((await scope.reconcileMutation(scope.pendingMutation)).status, status);
+      assert.equal(scope.cache.getQueryState(key).isInvalidated, status === "recorded");
+      await session.signOut();
+    });
+  }
+});
+
 test("income creation keeps the exact amount, explicit type and optional fields", async () => {
   const { emptyExpense, prepareExpense } = await import("../src/finance/expense-draft.ts");
   const income = prepareExpense({

@@ -76,6 +76,10 @@ export type SpendingChangeInsight = {
   hasExpenseActivity: boolean;
 };
 
+type ExactSpendingChangeInsight = Omit<SpendingChangeInsight, "categories"> & {
+  categories: (Omit<SpendingChangeCategory, "contributionPercent"> & { contributionPercent: string | null })[];
+};
+
 export type MonthlyResultMonth = {
   month: string;
   totalIncome: string;
@@ -141,6 +145,12 @@ function moneyString(value: Prisma.Decimal) {
 
 function preciseMoneyString(value: Prisma.Decimal) {
   return value.decimalPlaces() <= 2 ? value.toFixed(2) : value.toString();
+}
+
+function exactContribution(change: Prisma.Decimal, total: Prisma.Decimal) {
+  if (total.isZero()) return null;
+  const rounded = change.dividedBy(total).times(100).toDecimalPlaces(1);
+  return rounded.isZero() ? "0.0" : rounded.toFixed(1);
 }
 
 function quartile(values: Prisma.Decimal[], quartileNumber: 1 | 3) {
@@ -315,14 +325,14 @@ export function buildSpendingCompositionInsight(params: {
   };
 }
 
-export function buildSpendingChangeInsight(params: {
+export function buildExactSpendingChangeInsight(params: {
   transactions: SpendingInsightTransaction[];
   categories: SpendingCompositionCategorySource[];
   firstActivityMonth: string | null;
   currentMonth: string;
   requestedWindow?: string | number;
   requestedTargetMonth?: string;
-}): SpendingChangeInsight {
+}): ExactSpendingChangeInsight {
   const supportedWindows: SpendingChangeWindow[] = [1, 3, 6];
   const firstActivityMonth =
     params.firstActivityMonth && params.firstActivityMonth < params.currentMonth
@@ -503,15 +513,7 @@ export function buildSpendingChangeInsight(params: {
       ),
       recentMonthlyAverage: preciseMoneyString(category.recentMonthlyAverage),
       change: preciseMoneyString(category.change),
-      contributionPercent: averageMonthlyChange.eq(0)
-        ? null
-        : Number(
-            category.change
-              .dividedBy(averageMonthlyChange)
-              .times(100)
-              .toDecimalPlaces(1)
-              .toString(),
-          ),
+      contributionPercent: exactContribution(category.change, averageMonthlyChange),
     }));
 
   return {
@@ -530,6 +532,20 @@ export function buildSpendingChangeInsight(params: {
     hasExpenseActivity:
       previousPeriodExpenses.gt(0) || recentPeriodExpenses.gt(0),
   };
+}
+
+export function spendingChangeForWeb(insight: ExactSpendingChangeInsight): SpendingChangeInsight {
+  return {
+    ...insight,
+    categories: insight.categories.map((row) => ({
+      ...row,
+      contributionPercent: row.contributionPercent === null ? null : Number(row.contributionPercent),
+    })),
+  };
+}
+
+export function buildSpendingChangeInsight(params: Parameters<typeof buildExactSpendingChangeInsight>[0]) {
+  return spendingChangeForWeb(buildExactSpendingChangeInsight(params));
 }
 
 export function buildMonthlyResultInsight(params: {

@@ -310,6 +310,50 @@ records the normalized plan command before dispatch, and a pending operation
 blocks other financial submissions until an exact same-key retry or explicit
 reconciliation resolves it.
 
+### Phase E1 Insights
+
+`GET /api/v1/insights` returns the seven historical analyses from the same
+server reader and builders used by the authenticated web Insights page. Use
+the existing bearer, owner, completed-setup, private-cache and bounded read
+rules. The native Insights screen continues to hand off to the web in E1.
+
+| Optional query parameter | Values and normalization |
+| --- | --- |
+| `period` | `3`, `6`, `12`, default `6` completed months. |
+| `categoryId` | Bounded record ID. A well-formed ID outside the account's expense categories is equivalent to no selection. |
+| `changeWindow` | `1`, `3`, `6`. The server chooses from eligible windows with the default of 3 and the existing fallback to 1. |
+| `changeMonth` | `YYYY-MM`. Used for effective 1-month comparison only. An ineligible pair falls back to the latest eligible pair. |
+
+The success envelope includes `currency`, `localDate`, `currentMonth`, the
+effective `selection`, `history` with requested and covered completed ranges,
+and `expenseCategories` with owned IDs, names and archive flags. Its analysis
+fields are `monthlyResult`, `consistency`, `composition`, `categoryTrend`,
+`drivers`, `unusualMonths` and `yearOverYear`. The response preserves the
+builders' counts, activity and availability flags, empty lists and nullable
+values. `categoryTrend` is null without a selected owned expense category.
+It uses that category's account-local creation month, even when it predates
+the account's first recorded actual.
+
+Money and percentages are decimal strings, including signed sub-cent Drivers
+changes and the canonical nullable contribution percentages. A statement
+snapshot returns category references, first activity and eligible actuals.
+The reader groups exact sums by transaction month, type and category when
+they fit the builders’ Decimal precision. At higher magnitudes it supplies
+the ungrouped values to the same builders. It includes every actual
+through the account's reference date for the last 24 completed months and the
+current partial month. It also checks earlier first activity for eligibility.
+Source and note fields, raw transactions and other users' data are excluded
+from the mobile response.
+Malformed queries return `400`; invalid field syntax returns `422`. Normal
+no-data and insufficient-history states use `200`.
+
+Confirmed transaction and category writes invalidate the native Insights
+cache. Generated handling and undo also invalidate it. All recorded plan
+recoveries conservatively invalidate Insights; closed receipts preserve it.
+Recorded transaction, category and plan receipts revalidate the web Insights
+path in case the original write response did not reach its revalidation step.
+[E1 plan and client contract](MOBILE_PHASE_E_INSIGHTS_PLAN.md#mobile-api)
+
 ## Ordering and database limits
 
 The trusted source policy for each route must commit before lifecycle work.

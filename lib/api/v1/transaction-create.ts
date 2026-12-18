@@ -2,7 +2,7 @@ import "server-only";
 
 import { admitMobileRateLimit } from "@/lib/auth/mobile/rate-limit";
 import { createMobileTransaction, reconcileMobileTransaction } from "@/lib/server/mobile-transaction-create";
-import { revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
+import { revalidateInsightsAfterReceipt, revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
 import { mobileTransactionInputSchema } from "@/lib/validators/transaction";
 import { apiData, apiError, createApiRequestId } from "./http";
 import { parseApiJsonObject } from "./json-request";
@@ -75,6 +75,7 @@ export function reconcileTransactionPost(request: Request) {
     const result = await reconcileMobileTransaction(identity, accessDigest, key);
     switch (result.status) {
       case "recorded":
+        revalidateInsightsAfterReceipt();
         return apiData(requestId, { status: result.status, id: result.id });
       case "closed":
         return apiData(requestId, { status: result.status });

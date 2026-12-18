@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 
 import {
   buildIncomeSpendingConsistencyInsight,
+  buildExactSpendingChangeInsight,
   buildMonthlyResultInsight,
   buildSpendingChangeInsight,
   buildSpendingCompositionInsight,
@@ -20,6 +21,24 @@ function transaction(
     amount: new Prisma.Decimal(input.amount),
   };
 }
+
+test("Insights contributions preserve exact large percentages and canonical unsigned rounded zero", () => {
+  const categories = ["previous", "recent", "tiny"].map((id) => ({ id, name: id, isArchived: false }));
+  const row = (categoryId: string, month: string, amount: string) =>
+    transaction({ type: "EXPENSE", categoryId, localDate: `${month}-01`, amount });
+  const input = { categories, firstActivityMonth: "2026-09", currentMonth: "2026-11", requestedWindow: 1 };
+  const changes = buildExactSpendingChangeInsight({ ...input, transactions: [
+    row("previous", "2026-09", "999999999999.95"), row("recent", "2026-10", "999999999999.98"),
+  ] });
+  assert.equal(changes.averageMonthlyChange, "0.03");
+  assert.equal(changes.categories[0].contributionPercent, "3333333333333266.7");
+  const transactions = [row("tiny", "2026-09", "0.01"), row("recent", "2026-10", "100.00")];
+  const tiny = buildExactSpendingChangeInsight({ ...input, transactions }).categories[1];
+  const former = buildSpendingChangeInsight({ ...input, transactions }).categories[1];
+  assert.equal(tiny.change, "-0.01");
+  assert.equal(tiny.contributionPercent, "0.0");
+  assert.equal(former.contributionPercent, 0);
+});
 
 test("builds completed history plus the current month and excludes current spending from the median", () => {
   const insight = buildSpendingInsight({

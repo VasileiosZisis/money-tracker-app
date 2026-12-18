@@ -9,3 +9,11 @@ export function revalidateTransactionPaths(includePlanned = false) {
   revalidatePath("/settings");
   if (includePlanned) revalidatePath("/planned");
 }
+
+export function revalidateInsightsAfterReceipt() {
+  try {
+    revalidatePath("/insights");
+  } catch {
+    // The recorded outcome remains authoritative if revalidation fails.
+  }
+}

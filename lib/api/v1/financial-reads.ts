@@ -41,7 +41,7 @@ function financialGet(keys: readonly string[], read: (id: string, account: Locke
       const query = parseQuery(request, keys);
       if (!query) return apiError(requestId, "INVALID_REQUEST");
       const localDate = getLocalDateInTimeZone(setup.timeZone);
-      return await read(requestId, { userId, currency, localDate, month: localDate.slice(0, 7) }, query);
+      return await read(requestId, { userId, currency, timeZone: setup.timeZone, localDate, month: localDate.slice(0, 7) }, query);
     } catch (error) {
       return error instanceof AccountNotFoundError
         ? apiError(requestId, "UNAUTHENTICATED", { bearerChallenge: true })

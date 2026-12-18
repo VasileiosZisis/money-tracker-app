@@ -30,22 +30,16 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
-import { getMonthRange, formatMonthLabel } from "@/lib/dates/month";
+import { formatMonthLabel } from "@/lib/dates/month";
 import { getLocalDateInTimeZone } from "@/lib/dates/time-zone";
 import { shiftMonthKey } from "@/lib/balance/months";
 import { getAuthenticatedUserPreferences } from "@/lib/auth/session";
-import { db } from "@/lib/db";
-import { buildLongTermPatternsInsight } from "@/lib/insights/long-term-patterns";
 import {
-  buildIncomeSpendingConsistencyInsight,
-  buildMonthlyResultInsight,
-  buildSpendingChangeInsight,
-  buildSpendingCompositionInsight,
-  buildSpendingInsight,
+  spendingChangeForWeb,
   type InsightsPeriod,
   type SpendingChangeWindow,
 } from "@/lib/insights/spending-history";
-import { buildUnusualMonthsInsight } from "@/lib/insights/unusual-months";
+import { loadInsights, webInsightsReader } from "@/lib/server/insights-reads";
 import {
   getPreservedInsightsParams,
   type InsightsControlScope,
@@ -273,7 +267,6 @@ export default async function InsightsPage({
 
   const accountTimeZone = user.timeZone;
   const currentLocalDate = getLocalDateInTimeZone(accountTimeZone);
-  const currentMonth = currentLocalDate.slice(0, 7);
   const period = normalizePeriod(
     firstSearchParamValue(resolvedSearchParams.period),
   );
@@ -286,117 +279,14 @@ export default async function InsightsPage({
   const requestedChangeMonth = firstSearchParamValue(
     resolvedSearchParams.changeMonth,
   );
-  const rangeStartMonth = shiftMonthKey(currentMonth, -24);
-  const rangeStart = getMonthRange(rangeStartMonth).start;
-
-  const [categories, firstActivityTransaction, transactions] = await Promise.all([
-    db.category.findMany({
-      where: {
-        userId: user.userId,
-        type: "EXPENSE",
-      },
-      select: {
-        id: true,
-        name: true,
-        isArchived: true,
-        createdAt: true,
-      },
-      orderBy: [{ isArchived: "asc" }, { name: "asc" }],
-    }),
-    db.transaction.findFirst({
-      where: {
-        userId: user.userId,
-        localDate: {
-          lte: currentLocalDate,
-        },
-      },
-      select: {
-        localDate: true,
-      },
-      orderBy: {
-        localDate: "asc",
-      },
-    }),
-    db.transaction.findMany({
-      where: {
-        userId: user.userId,
-        localDate: {
-          gte: rangeStart,
-          lte: currentLocalDate,
-        },
-      },
-      select: {
-        type: true,
-        amount: true,
-        localDate: true,
-        categoryId: true,
-      },
-    }),
-  ]);
-
-  const historicalCategorySources = categories.map((category) => ({
-    id: category.id,
-    name: category.name,
-    isArchived: category.isArchived,
-    createdMonth: getLocalDateInTimeZone(
-      accountTimeZone,
-      category.createdAt,
-    ).slice(0, 7),
-  }));
-  const selectedCategory = categories.find(
-    (category) => category.id === requestedCategoryId,
-  );
-  const monthlyResultInsight = buildMonthlyResultInsight({
-    transactions,
-    firstActivityMonth: firstActivityTransaction?.localDate.slice(0, 7) ?? null,
-    currentMonth,
-    period,
+  const {
+    currentMonth, categories, selectedCategory, monthlyResult: monthlyResultInsight,
+    consistency: incomeSpendingConsistency, unusualMonths, yearOverYear: longTermPatterns,
+    composition: spendingComposition, drivers, categoryTrend: insight,
+  } = await loadInsights(webInsightsReader, { ...user, timeZone: accountTimeZone, localDate: currentLocalDate }, {
+    period, categoryId: requestedCategoryId, changeWindow: requestedChangeWindow, changeMonth: requestedChangeMonth,
   });
-  const incomeSpendingConsistency = buildIncomeSpendingConsistencyInsight({
-    transactions,
-    firstActivityMonth: firstActivityTransaction?.localDate.slice(0, 7) ?? null,
-    currentMonth,
-    period,
-  });
-  const unusualMonths = buildUnusualMonthsInsight({
-    transactions,
-    categories: historicalCategorySources,
-    firstActivityMonth: firstActivityTransaction?.localDate.slice(0, 7) ?? null,
-    currentMonth,
-    period,
-  });
-  const longTermPatterns = buildLongTermPatternsInsight({
-    transactions,
-    categories: historicalCategorySources,
-    firstActivityMonth: firstActivityTransaction?.localDate.slice(0, 7) ?? null,
-    currentMonth,
-  });
-  const spendingComposition = buildSpendingCompositionInsight({
-    transactions,
-    categories,
-    currentMonth,
-    period,
-  });
-  const spendingChange = buildSpendingChangeInsight({
-    transactions,
-    categories,
-    firstActivityMonth: firstActivityTransaction?.localDate.slice(0, 7) ?? null,
-    currentMonth,
-    requestedWindow: requestedChangeWindow,
-    requestedTargetMonth: requestedChangeMonth,
-  });
-  const insight = selectedCategory
-    ? buildSpendingInsight({
-        transactions,
-        categoryId: selectedCategory.id,
-        categoryCreatedMonth: getLocalDateInTimeZone(
-          accountTimeZone,
-          selectedCategory.createdAt,
-        ).slice(0, 7),
-        currentMonth,
-        period,
-      })
-    : null;
+  const spendingChange = spendingChangeForWeb(drivers);
   const formatter = new Intl.NumberFormat(undefined, {
     style: "currency",
     currency: user.currency,

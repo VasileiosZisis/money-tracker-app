@@ -34,9 +34,10 @@ const runCase: RunCase = async (name, work, timeoutMs = 20_000) => {
 async function main() {
   const [mode, stageValue] = process.argv.slice(2);
   const stage = stageValue as FixtureStage;
-  if (process.argv.length !== 4 || !fixtureStages.includes(stage) || !["migrate", "mobile", "web", "phase-b", "phase-c", "phase-d"].includes(mode) ||
-    (["mobile", "phase-b", "phase-c", "phase-d"].includes(mode) && stage === "web") || (mode === "web" && stage !== "web")) {
-    return abort("Expected migrate fresh|upgrade|web, mobile/phase-b/phase-c/phase-d fresh|upgrade, or web web");
+  const mobileModes = ["mobile", "phase-b", "phase-c", "phase-d", "phase-e"];
+  if (process.argv.length !== 4 || !fixtureStages.includes(stage) || !["migrate", "web", ...mobileModes].includes(mode) ||
+    (mobileModes.includes(mode) && stage === "web") || (mode === "web" && stage !== "web")) {
+    return abort("Expected migrate fresh|upgrade|web, mobile/phase-b/phase-c/phase-d/phase-e fresh|upgrade, or web web");
   }
   const target = loadFixtureTarget(stage);
   const bridge = new URL("./bridges.ts", import.meta.url).href;
@@ -80,6 +81,9 @@ async function main() {
       } else if (mode === "phase-d") {
         const { phaseDCases } = await import("./phase-d-cases");
         await phaseDCases(target, runCase);
+      } else if (mode === "phase-e") {
+        const { phaseECases } = await import("./phase-e-cases");
+        await phaseECases(target, runCase);
       } else {
         const { webCases } = await import("./web-cases");
         await webCases(target, runCase);

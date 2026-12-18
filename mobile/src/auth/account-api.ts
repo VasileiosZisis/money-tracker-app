@@ -34,6 +34,9 @@ export type TransactionPage = { month: string; currency: string; items: Transact
 export type TransactionFilters = {
   month?: string; type?: TransactionType; categoryId?: string; subcategoryId?: string; withoutSubcategory?: "true"; cursor?: string;
 };
+export type InsightsQuery = {
+  period?: 3 | 6 | 12; categoryId?: string; changeWindow?: 1 | 3 | 6; changeMonth?: string;
+};
 export type ExpenseInput = {
   type: TransactionType; amount: string; localDate: string; categoryId: string;
   subcategoryId: string | null; source: string | null; note: string | null;
@@ -61,7 +64,7 @@ export type Tokens = {
 const errorCodes = [
   "GOOGLE_AUTH_FAILED", "WEB_ACCOUNT_REQUIRED", "UNAUTHENTICATED", "RATE_LIMITED", "TEMPORARILY_UNAVAILABLE",
   "SETUP_REQUIRED", "INVALID_CURSOR", "VALIDATION_FAILED", "IDEMPOTENCY_CONFLICT",
-  "STALE_RECORD", "RECORD_NOT_FOUND",
+  "STALE_RECORD", "RECORD_NOT_FOUND", "INVALID_REQUEST",
 ] as const;
 type ErrorCode = typeof errorCodes[number] | "NETWORK" | "INVALID_RESPONSE";
 
@@ -278,7 +281,7 @@ function dashboard(value: unknown): Dashboard {
   };
 }
 
-function choice<T extends string>(value: unknown, options: readonly T[]): T {
+function choice<T extends string | number>(value: unknown, options: readonly T[]): T {
   const found = options.find((option) => option === value);
   if (found === undefined) throw new AccountApiError("INVALID_RESPONSE");
   return found;
@@ -295,6 +298,133 @@ const nullable = <T>(value: unknown, read: (raw: unknown) => T) => value === nul
 const monthKey = (value: unknown) => string(value, monthFormat);
 const stableId = (value: unknown) => string(value, recordIdFormat);
 const exactPace = (value: unknown) => string(value, /^\d+\.\d{4}$/);
+
+const insightDecimal = (value: unknown) => string(value, /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i);
+
+function insightFlag(value: unknown) {
+  if (typeof value !== "boolean") throw new AccountApiError("INVALID_RESPONSE");
+  return value;
+}
+
+function insightRange(value: unknown) {
+  const row = object(value);
+  return { startMonth: monthKey(row.startMonth), endMonth: monthKey(row.endMonth) };
+}
+
+function insightCategory(value: unknown) {
+  const row = object(value);
+  return { categoryId: stableId(row.categoryId), categoryName: string(row.categoryName), isArchived: insightFlag(row.isArchived) };
+}
+
+function insights(value: unknown) {
+  const data = object(value);
+  const selection = object(data.selection);
+  const history = object(data.history);
+  const monthly = object(data.monthlyResult);
+  const consistency = object(data.consistency);
+  const composition = object(data.composition);
+  const drivers = object(data.drivers);
+  const unusual = object(data.unusualMonths);
+  const annual = object(data.yearOverYear);
+  const localDate = string(data.localDate, dateFormat);
+  const currentMonth = monthKey(data.currentMonth);
+  if (!localDate.startsWith(currentMonth + "-")) throw new AccountApiError("INVALID_RESPONSE");
+  const windowSize = (input: unknown) => choice(input, [1, 3, 6]);
+  function consistencyMetric(value: unknown) {
+    const row = object(value);
+    return { typical: insightDecimal(row.typical), minimum: insightDecimal(row.minimum), maximum: insightDecimal(row.maximum),
+      lowerQuartile: insightDecimal(row.lowerQuartile), upperQuartile: insightDecimal(row.upperQuartile),
+      variationPercent: nullable(row.variationPercent, insightDecimal),
+      variationLevel: choice(row.variationLevel, ["LOW", "MODERATE", "HIGH", "INTERMITTENT", "NO_ACTIVITY"]) };
+  }
+  function annualMetric(value: unknown) {
+    const row = object(value);
+    return { previousTotal: insightDecimal(row.previousTotal), recentTotal: insightDecimal(row.recentTotal),
+      change: insightDecimal(row.change), changePercent: nullable(row.changePercent, insightDecimal) };
+  }
+  return {
+    currency: string(data.currency, currencyFormat), localDate, currentMonth,
+    selection: { period: choice(selection.period, [3, 6, 12]), selectedCategoryId: nullable(selection.selectedCategoryId, stableId),
+      changeWindow: nullable(selection.changeWindow, windowSize), changeMonth: nullable(selection.changeMonth, monthKey) },
+    history: { requestedRange: insightRange(history.requestedRange), coveredRange: nullable(history.coveredRange, insightRange),
+      completedMonthCount: integer(history.completedMonthCount, 12) },
+    expenseCategories: array(data.expenseCategories).map((value) => {
+      const row = object(value);
+      return { id: stableId(row.id), name: string(row.name), isArchived: insightFlag(row.isArchived) };
+    }),
+    monthlyResult: {
+      months: array(monthly.months).map((value) => {
+        const row = object(value);
+        return { month: monthKey(row.month), totalIncome: money(row.totalIncome), totalExpenses: money(row.totalExpenses),
+          result: money(row.result), isCurrentMonth: insightFlag(row.isCurrentMonth) };
+      }),
+      typicalMonthlyResult: nullable(monthly.typicalMonthlyResult, money), breakEvenGap: nullable(monthly.breakEvenGap, money),
+      positiveMonthCount: integer(monthly.positiveMonthCount, 12), negativeMonthCount: integer(monthly.negativeMonthCount, 12),
+      breakEvenMonthCount: integer(monthly.breakEvenMonthCount, 12), completedMonthCount: integer(monthly.completedMonthCount, 12),
+      hasLimitedHistory: insightFlag(monthly.hasLimitedHistory),
+    },
+    consistency: {
+      completedMonthCount: integer(consistency.completedMonthCount, 12), hasSufficientHistory: insightFlag(consistency.hasSufficientHistory),
+      income: nullable(consistency.income, consistencyMetric), expenses: nullable(consistency.expenses, consistencyMetric),
+      negativeResults: nullable(consistency.negativeResults, (value) => {
+        const row = object(value);
+        return { totalMonthCount: integer(row.totalMonthCount, 12), belowTypicalIncomeOnlyCount: integer(row.belowTypicalIncomeOnlyCount, 12),
+          aboveTypicalSpendingOnlyCount: integer(row.aboveTypicalSpendingOnlyCount, 12), bothCount: integer(row.bothCount, 12),
+          neitherCount: integer(row.neitherCount, 12) };
+      }),
+    },
+    composition: { totalExpenses: money(composition.totalExpenses), categories: array(composition.categories).map((value) => ({
+      ...insightCategory(value), total: money(object(value).total), sharePercent: percent(object(value).sharePercent),
+    })) },
+    categoryTrend: nullable(data.categoryTrend, (value) => {
+      const row = object(value);
+      return { typicalSpending: nullable(row.typicalSpending, money), currentMonthSpending: money(row.currentMonthSpending),
+        differenceFromTypical: nullable(row.differenceFromTypical, money), completedMonthCount: integer(row.completedMonthCount, 12),
+        hasLimitedHistory: insightFlag(row.hasLimitedHistory), hasCategorySpending: insightFlag(row.hasCategorySpending),
+        months: array(row.months).map((value) => {
+          const point = object(value);
+          return { month: monthKey(point.month), categorySpending: money(point.categorySpending), totalExpenses: money(point.totalExpenses),
+            actualNet: money(point.actualNet), isCurrentMonth: insightFlag(point.isCurrentMonth) };
+        }) };
+    }),
+    drivers: {
+      availableWindows: array(drivers.availableWindows).map(windowSize), window: nullable(drivers.window, windowSize),
+      availableTargetMonths: array(drivers.availableTargetMonths).map(monthKey), selectedTargetMonth: nullable(drivers.selectedTargetMonth, monthKey),
+      previousStartMonth: nullable(drivers.previousStartMonth, monthKey), previousEndMonth: nullable(drivers.previousEndMonth, monthKey),
+      recentStartMonth: nullable(drivers.recentStartMonth, monthKey), recentEndMonth: nullable(drivers.recentEndMonth, monthKey),
+      previousMonthlyAverage: nullable(drivers.previousMonthlyAverage, insightDecimal), recentMonthlyAverage: nullable(drivers.recentMonthlyAverage, insightDecimal),
+      averageMonthlyChange: nullable(drivers.averageMonthlyChange, insightDecimal), hasExpenseActivity: insightFlag(drivers.hasExpenseActivity),
+      categories: array(drivers.categories).map((value) => {
+        const row = object(value);
+        return { ...insightCategory(row), previousMonthlyAverage: insightDecimal(row.previousMonthlyAverage),
+          recentMonthlyAverage: insightDecimal(row.recentMonthlyAverage), change: insightDecimal(row.change),
+          contributionPercent: nullable(row.contributionPercent, percent) };
+      }),
+    },
+    unusualMonths: {
+      completedMonthCount: integer(unusual.completedMonthCount, 12), minimumHistoryMonthCount: integer(unusual.minimumHistoryMonthCount, 12),
+      hasSufficientHistory: insightFlag(unusual.hasSufficientHistory), months: array(unusual.months).map((value) => {
+        const group = object(value);
+        return { month: monthKey(group.month), observations: array(group.observations).map((value) => {
+          const row = object(value);
+          return { id: string(row.id), month: monthKey(row.month), metric: choice(row.metric, ["TOTAL_EXPENSES", "INCOME", "MONTHLY_RESULT", "CATEGORY_EXPENSES"]),
+            direction: choice(row.direction, ["HIGH", "LOW"]), actual: insightDecimal(row.actual), typical: insightDecimal(row.typical),
+            categoryId: nullable(row.categoryId, stableId), categoryName: nullable(row.categoryName, string), isArchivedCategory: insightFlag(row.isArchivedCategory) };
+        }) };
+      }),
+    },
+    yearOverYear: {
+      completedMonthCount: integer(annual.completedMonthCount, 24), minimumHistoryMonthCount: integer(annual.minimumHistoryMonthCount, 24),
+      hasSufficientHistory: insightFlag(annual.hasSufficientHistory), previousStartMonth: monthKey(annual.previousStartMonth),
+      previousEndMonth: monthKey(annual.previousEndMonth), recentStartMonth: monthKey(annual.recentStartMonth), recentEndMonth: monthKey(annual.recentEndMonth),
+      income: nullable(annual.income, annualMetric), expenses: nullable(annual.expenses, annualMetric), result: nullable(annual.result, annualMetric),
+      categories: array(annual.categories).map((value) => ({ ...insightCategory(value), ...annualMetric(value),
+        hasPartialHistory: insightFlag(object(value).hasPartialHistory) })),
+    },
+  };
+}
+
+export type InsightsData = ReturnType<typeof insights>;
 
 function pendingPlans(value: unknown) {
   const group = object(value);
@@ -582,6 +712,11 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     },
     async dashboardMonth(month: string, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return dashboardMonth(await request(withQuery("dashboard/month", { month }), signal, undefined, accessToken, sessionSignal));
+    },
+    async insights(query: InsightsQuery, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const { period, changeWindow, ...filters } = query;
+      const path = withQuery("insights", { ...filters, period: period?.toString(), changeWindow: changeWindow?.toString() });
+      return insights(await request(path, signal, undefined, accessToken, sessionSignal));
     },
     async dashboardBalance(range: BalanceRange, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return dashboardBalance(await request(withQuery("dashboard/balance", range), signal, undefined, accessToken, sessionSignal));

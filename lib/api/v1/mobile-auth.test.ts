@@ -244,10 +244,14 @@ test("reconciliation reports a committed expense and closes an unwritten key aga
   const held = await create(expenseRequest(access));
   assert.equal(held.status, 201);
   const { data: { id } } = await held.json();
+  revalidatePath.mock.resetCalls();
+  revalidatePath.mock.mockImplementationOnce(() => { throw new Error("Cache refresh failed"); });
   const recorded = await reconcile(expenseRequest(access, {}));
   assert.deepEqual((await recorded.json()).data, { status: "recorded", id });
+  assert.deepEqual(revalidatePath.mock.calls.map((call) => call.arguments[0]), ["/insights"]);
   const closed = await reconcile(expenseRequest(access, {}, anotherExpenseKey));
   assert.deepEqual((await closed.json()).data, { status: "closed" });
+  assert.equal(revalidatePath.mock.callCount(), 1);
   await expectFailure(await create(expenseRequest(access, expenseBody, anotherExpenseKey)), 409, "IDEMPOTENCY_CONFLICT");
   assert.equal(fake.state.writtenTransactions.size, 1);
   assert.equal(fake.state.writeReceipts.size, 2);

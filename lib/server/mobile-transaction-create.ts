@@ -39,7 +39,7 @@ export function readMobileFinanceRecord<T>(
   });
 }
 
-export type LockedFinancialAccount = { userId: string; currency: string; localDate: string; month: string };
+export type LockedFinancialAccount = { userId: string; currency: string; timeZone: string; localDate: string; month: string };
 
 export function readMobileFinanceWithAccount<T>(
   identity: FinancialWriteIdentity, accessDigest: Uint8Array, read: (tx: MobileTransaction, account: LockedFinancialAccount) => Promise<T>,
@@ -48,7 +48,7 @@ export function readMobileFinanceWithAccount<T>(
     const guard = await guardFinance(tx, identity, accessDigest);
     if (guard.status !== "ready") return guard;
     const localDate = getLocalDateInTimeZone(guard.timeZone, await readMobileDatabaseTime(tx));
-    return read(tx, { userId: identity.userId, currency: guard.currency, localDate, month: localDate.slice(0, 7) });
+    return read(tx, { userId: identity.userId, currency: guard.currency, timeZone: guard.timeZone, localDate, month: localDate.slice(0, 7) });
   });
 }
 

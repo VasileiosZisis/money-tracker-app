@@ -245,7 +245,11 @@ observations separately from the owner-confirmed results.
 
 ### E — Insights
 
-**Status** — [Implementation plan submitted for owner review](MOBILE_PHASE_E_INSIGHTS_PLAN.md).
+**Status** — The owner approved the [implementation plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md)
+and authorized E1 on `mobile-dev`. E1 is submitted for independent review
+with the web baseline, shared reads, mobile API and typed client contract.
+The native Insights route retains its web handoff pending later UI work.
+[E1 verification](MOBILE_PHASE_E1_VERIFICATION.md)
 
 Expose existing historical analysis server-side and build touch-friendly
 charts, text summaries, and independent period/category controls. Use the same

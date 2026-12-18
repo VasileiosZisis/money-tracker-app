@@ -774,8 +774,9 @@ Transaction-page interaction rules:
 
 Insights-page interaction rules:
 
-- read Insights data directly in the server page; do not add a route handler or
-  client-side data fetch
+- read Insights data directly in the web server page through the shared
+  server-only Insights reader. Mobile uses the authenticated, bounded
+  `/api/v1/insights` GET with the same reader and statistical builders
 - use URL-backed `categoryId`, `period=3|6|12`, `changeWindow=1|3|6`, and
   `changeMonth=YYYY-MM` controls, with 6 completed months as the default shared
   Insights period and 3 months as the default Drivers window; `categoryId` is
@@ -816,9 +817,9 @@ Insights-page interaction rules:
   difference as material; category-level detection also requires at least three
   months with expense activity and retains valid zero months after category
   tracking begins at the category's account-local creation month
-- keep unusual-month calculation in the existing server-rendered Insights data
-  flow and link each finding to the existing Transactions `month`, `type`, and
-  `categoryId` filters without adding a query, route handler, or client fetch
+- keep unusual-month calculation in the shared server reader and link each
+  web finding to the existing Transactions `month`, `type`, and `categoryId`
+  filters without adding a separate query or client fetch for findings
 - compare long-term patterns as two adjacent trailing 12-completed-month windows
   ending with the latest completed account-local month; require all 24 months
   to be on or after first account activity and keep the current month excluded

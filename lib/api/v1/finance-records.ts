@@ -5,7 +5,7 @@ import {
 } from "@/lib/server/category-records";
 import { readMobileFinanceRecord, reconcileMobileMutation, runMobileFinanceWrite } from "@/lib/server/mobile-transaction-create";
 import { revalidateCategoryPaths } from "@/lib/server/revalidate-category-paths";
-import { revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
+import { revalidateInsightsAfterReceipt, revalidateTransactionPaths } from "@/lib/server/revalidate-transaction-paths";
 import { deleteTransactionRecord, normalizedTransactionValues, readOwnedTransactionDetail, saveTransactionRecord } from "@/lib/server/transaction-records";
 import {
   categoryPatchRequest, categoryRecordIdSchema, changeCategoryLifecycleRequest, createCategoryRequest,
@@ -151,7 +151,10 @@ export function financeReconcile(request: Request) {
     const parsed = reconcileFinanceRequest.safeParse(body);
     if (!parsed.success) return apiError(requestId, "INVALID_REQUEST");
     const result = await reconcileMobileMutation(identity, accessDigest, parsed.data.operation, key);
-    if (result.status === "recorded") return apiData(requestId, { status: result.status, id: result.id });
+    if (result.status === "recorded") {
+      if (!parsed.data.operation.startsWith("adjustment.")) revalidateInsightsAfterReceipt();
+      return apiData(requestId, { status: result.status, id: result.id });
+    }
     if (result.status === "closed") return apiData(requestId, { status: result.status });
     return failure(requestId, result.status);
   });

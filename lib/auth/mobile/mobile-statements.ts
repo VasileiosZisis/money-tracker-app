@@ -2,6 +2,7 @@ import "server-only";
 
 import { financeMutationStatements } from "@/lib/server/finance-mutation-statements";
 import { dashboardStatements } from "@/lib/server/dashboard-statements";
+import { insightsStatements } from "@/lib/server/insights-statements";
 
 const clock = "date_trunc('milliseconds', clock_timestamp())";
 
@@ -9,6 +10,7 @@ const clock = "date_trunc('milliseconds', clock_timestamp())";
 export const mobileStatements = {
   ...financeMutationStatements,
   ...dashboardStatements,
+  ...insightsStatements,
   clock: ["SELECT", `SELECT ${clock} AS "now"`],
   // Two-integer advisory keys are separate from the bigint transaction receipt keys.
   lockChallengeCapacity: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock(1128480084, 1)"],
