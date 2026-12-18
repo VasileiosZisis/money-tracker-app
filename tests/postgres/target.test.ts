@@ -20,6 +20,8 @@ const good = { CASHCONTOUR_PG_TEST: "local-disposable", CASHCONTOUR_PG_TEST_URL:
 
 test("disposable target requires explicit opt-in, manifest and dedicated URL", () => {
   assert.equal(validateFixtureTarget(good, manifest, "fresh", root).port, 55437);
+  assert.equal(validateFixtureTarget({ ...good, CASHCONTOUR_PG_TEST_URL: url.href.replace(":55437/", ":45437/") },
+    manifest, "fresh", root).port, 45437);
   for (const env of [{}, { ...good, CASHCONTOUR_PG_TEST: "yes" }, { CASHCONTOUR_PG_TEST: "local-disposable" }]) {
     assert.throws(() => validateFixtureTarget(env, manifest, "fresh", root), { message: targetRejected });
   }

@@ -23,6 +23,10 @@ const { createAccountApi } = loadMobile("../../mobile/src/auth/account-api.ts") 
     insights(query: InsightsQuery, token: string, signal: AbortSignal): Promise<unknown>;
   };
 };
+const { cashFlowPresentation, inspectedCashFlowMonth } = loadMobile("../../mobile/src/finance/insights-cash-flow.ts") as {
+  cashFlowPresentation(data: unknown): { typical: { tone: string } | null; points: { incomplete: boolean; exact: { value: string }[] }[] };
+  inspectedCashFlowMonth(months: unknown[], remembered?: string): { month: string } | undefined;
+};
 
 function search(options: InsightsQuery) {
   return "?" + new URLSearchParams(Object.entries(options).map(([key, value]) => [key, String(value)]));
@@ -123,7 +127,12 @@ export async function phaseECases(target: FixtureTarget, run: RunCase) {
           assert.deepEqual(mobile, serializeInsights(web));
           const api = createAccountApi("https://fixture.invalid", async (url, init) =>
             mobileContext.run(owned.execute, () => insightsGet(new Request(url, init))));
-          assert.deepEqual(await api.insights(options, token, new AbortController().signal), mobile);
+          const native = await api.insights(options, token, new AbortController().signal);
+          assert.deepEqual(native, mobile);
+          const cashFlow = cashFlowPresentation(native);
+          assert.equal(cashFlow.points.length, web.monthlyResult.months.length);
+          assert.deepEqual(cashFlow.points.map(({ incomplete }) => incomplete), expected.monthlyResult.months.map(({ isCurrentMonth }) => isCurrentMonth));
+          assert.equal(inspectedCashFlowMonth(mobile.monthlyResult.months)?.month, web.monthlyResult.months.at(-1)?.month);
           return { mobile, count, legacyMs };
         }
 
@@ -148,6 +157,7 @@ export async function phaseECases(target: FixtureTarget, run: RunCase) {
           const representative = await account();
           const high = await account();
           const thin = await account();
+          const empty = await account();
           const incomplete = await account(false);
           const retired = await category(representative.userId, "Fictional archived expense", "EXPENSE", undefined, true);
           const recent = await category(representative.userId, "Fictional recent expense", "EXPENSE", new Date("2026-10-31T22:30:00Z"));
@@ -211,8 +221,18 @@ export async function phaseECases(target: FixtureTarget, run: RunCase) {
           assert.ok(raw.actuals.every(({ amount }) => typeof amount === "string"));
           const pair = await verify(representative, { period: 3, categoryId: retired.id, changeWindow: 1, changeMonth: "2026-04" });
           assert.equal(pair.mobile.drivers.selectedTargetMonth, "2026-04");
+          const cashFlowDefault = await verify(representative, {});
+          for (const [result, pointCount] of [[pair, 4], [cashFlowDefault, 7], [baseline, 13]] as const) {
+            assert.equal(result.mobile.monthlyResult.months.length, pointCount);
+            assert.deepEqual(result.mobile.monthlyResult.months.at(-1), {
+              month: "2026-12", isCurrentMonth: true, totalIncome: "0.00", totalExpenses: "7.01", result: "-7.01",
+            });
+          }
+          assert.equal((await verify(empty, { period: 12 })).mobile.monthlyResult.months.length, 0);
           const noSpending = await verify(thin, { categoryId: olderThanTracking.id, changeWindow: 6 });
           assert.equal(noSpending.mobile.monthlyResult.completedMonthCount, 0);
+          assert.equal(noSpending.mobile.monthlyResult.typicalMonthlyResult, null);
+          assert.equal(noSpending.mobile.monthlyResult.months.length, 1);
           assert.equal(noSpending.mobile.categoryTrend?.completedMonthCount, 6);
           assert.equal(noSpending.mobile.categoryTrend?.typicalSpending, "0.00");
           assert.equal(noSpending.mobile.categoryTrend?.hasCategorySpending, false);

@@ -3,7 +3,7 @@ import { View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture, useTapGesture, useExclusiveGestures } from "react-native-gesture-handler";
 import Svg, { G, Circle, Line, Path, Rect, Text } from "react-native-svg";
 
-import { Action, Amount, Card, Copy, MoneyRow, usePicker } from "@/components/native-ui";
+import { Action, Amount, Card, Copy, MoneyRow, Picker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
 import { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } from "./chart-geometry";
 
@@ -12,19 +12,21 @@ export type FinancialChartPoint = {
   tickLabel?: string;
   values: readonly (number | null)[];
   detail: string;
-  exact?: readonly { label: string; value: string }[];
+  exact?: readonly { label: string; value: string; tone?: "success" | "destructive" | "foreground" }[];
   incomplete?: boolean;
 };
 
 const monthAxis = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit", timeZone: "UTC" });
 export const chartMonth = (month: string) => monthAxis.format(new Date(month + "-01T00:00:00Z"));
 
-export function InspectChart({ points, names, selectedIndex, initialIndex, onInspect, onDrill, vertical, reference, semanticMoney, showLegend = true, currency = "USD" }: {
+export function InspectChart({ points, names, selectedIndex, initialIndex, onInspect, onDrill, drillLabel = "View transactions for this period",
+  vertical, reference, semanticMoney, distinguishSeries, showLegend = true, currency = "USD" }: {
   points: readonly FinancialChartPoint[]; names: readonly string[]; onInspect?: (index: number) => void; onDrill?: (index: number) => void;
+  drillLabel?: string; distinguishSeries?: boolean;
   vertical?: boolean; reference?: number; selectedIndex?: number; initialIndex?: number; showLegend?: boolean; semanticMoney?: boolean; currency?: string;
 }) {
   const { palette } = useAppearance();
-  const picker = usePicker();
+  const [valuesOpen, setValuesOpen] = useState(false);
   const seriesColors = useMemo(() => semanticMoney ? [palette.success, palette.destructive] : palette.charts, [semanticMoney, palette]);
   const { fontScale, width: screen } = useWindowDimensions();
   const [picked, setPicked] = useState<number>();
@@ -78,14 +80,14 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
           const key = point.incomplete || points[i + 1]?.incomplete ? "incomplete" : "complete";
           paths[key] += `M${x.toFixed(2)},${y.toFixed(2)}L${dx(i + 1).toFixed(2)},${scale(next).toFixed(2)}`;
         }
-        if (showLineMarker(false, point.incomplete ?? false, previous, next)) {
+        if (showLineMarker(false, point.incomplete ?? false, previous, next) || (distinguishSeries && labelsAt.includes(i))) {
           markers.push({ index: i, x, y, hollow: !!point.incomplete });
         }
       });
       return { paths, markers };
     });
     return { top, left, right, dx, scale, ticks, labelsAt, series, plotWidth };
-  }, [bottom, currency, fontScale, labelSize, names, points, reference, semanticMoney, vertical, width]);
+  }, [bottom, currency, distinguishSeries, fontScale, labelSize, names, points, reference, semanticMoney, vertical, width]);
   const { top, left, right, dx, scale, ticks, labelsAt, series, plotWidth } = geometry;
   function choose(i: number) {
     if (i === handledIndex.current) return;
@@ -103,21 +105,21 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   const activeX = dx(index);
   const barWidth = Math.min(20, plotWidth / points.length * 0.55);
 
-  const inspect = () => picker.open({ title: "Chart values", ordered: true,
-    options: points.map((point, i) => ({ id: String(i), label: point.label + (point.incomplete ? " · Incomplete" : ""), detail: point.detail })),
-    selected: String(index), choose: (value) => choose(Number(value)) });
+  const inspect = () => setValuesOpen(true);
 
   return <>
     {showLegend && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {names.map((name, i) => <View key={name} style={{ gap: 5, flexDirection: "row", alignItems: "center" }}>
         <View style={{ height: 3, width: 14, backgroundColor: seriesColors[i] }} />
+        {distinguishSeries && <View style={{ height: 7, width: 7, backgroundColor: seriesColors[i],
+          borderRadius: i === 0 ? 4 : 0, transform: [{ rotate: i === 1 ? "45deg" : "0deg" }] }} />}
         <Copy variant="small" tone="mutedForeground">{name}</Copy>
       </View>)}
       {partial && <Copy variant="small" tone="mutedForeground">◌ Incomplete month · actuals to date</Copy>}
       {reference !== undefined && <Copy variant="small" tone="mutedForeground">┄ Typical</Copy>}
     </View>}
     <GestureDetector gesture={gesture}>
-      <View collapsable={false} importantForAccessibility="no-hide-descendants"
+      <View collapsable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}>
         <Svg width={width} height={bottom + labelSize + 14} pointerEvents="none">
           {ticks.map(({ tick, label, y }) => <Line key={label + tick} x1={left} x2={width - 1} y1={y} y2={y}
@@ -142,13 +144,19 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
               return <G key={i}>
                 {!!paths.complete && <Path d={paths.complete} stroke={color} strokeWidth={2} fill="none" />}
                 {!!paths.incomplete && <Path d={paths.incomplete} stroke={color} strokeWidth={2} fill="none" strokeDasharray="5 4" />}
-                {markers.filter((point) => point.index !== index).map(({ index: point, x, y, hollow }) =>
-                  <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={1.4} />)}
+                {markers.filter((point) => point.index !== index).map(({ index: point, x, y, hollow }) => distinguishSeries && i === 1
+                  ? <Diamond key={point} x={x} y={y} radius={6} color={color} />
+                  : <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={1.4} />)}
               </G>;
             })}
-            {selected.values.map((value, i) => value === null || !Number.isFinite(value) ? null :
-              <Circle key={i} cx={activeX} cy={scale(value)} r={4.5}
-                fill={selected.incomplete ? palette.surface : seriesColors[i % seriesColors.length]} stroke={palette.foreground} strokeWidth={1.4} />)}
+            {selected.values.map((value, i) => {
+              if (value === null || !Number.isFinite(value)) return null;
+              const color = seriesColors[i % seriesColors.length];
+              return distinguishSeries && i === 1 ? <Diamond key={i} x={activeX} y={scale(value)} radius={8} color={color} />
+                : <Circle key={i} cx={activeX} cy={scale(value)} r={distinguishSeries ? 3.5 : 4.5}
+                  fill={selected.incomplete ? palette.surface : color}
+                  stroke={distinguishSeries ? color : palette.foreground} strokeWidth={1.4} />;
+            })}
           </>}
           {labelsAt.map((i, order) => <Text key={i} x={order === labelsAt.length - 1 && order !== 0 ? width - 2 : dx(i)}
             y={bottom + labelSize + 5} textAnchor={order === 0 && labelsAt.length > 1 ? "start" :
@@ -160,13 +168,20 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
     {!selected.exact && names.length === 1 && !onDrill ? <MoneyRow
       title={selected.label} accessibilityHint="Inspect chart values" amount={selected.detail} onPress={inspect} /> : <Card inset>
       <Action kind="selector" label={selected.label + (selected.incomplete ? " · Incomplete" : "")}
-        accessibilityLabel={`Inspect chart values, ${selected.label}`} onPress={inspect} />
+        accessibilityLabel={`Inspect chart values, ${selected.label}${selected.incomplete ? ", incomplete" : ""}`} onPress={inspect} />
       <View accessibilityLiveRegion="polite">
-        {selected.exact ? selected.exact.map(({ label, value }) => <MoneyRow key={label} title={label} amount={value} />) :
+        {selected.exact ? selected.exact.map(({ label, value, tone }) => <MoneyRow key={label} title={label} amount={value} tone={tone} />) :
           names.length === 1 ? <Amount value={selected.detail} /> : <Copy>{selected.detail}</Copy>}
       </View>
-      {onDrill && <Action kind="text" label="View transactions for this period" onPress={() => onDrill(index)} />}
+      {onDrill && <Action kind="text" label={drillLabel} onPress={() => onDrill(index)} />}
     </Card>}
-    {picker.sheet}
+    {valuesOpen && <Picker title="Chart values" ordered
+      options={points.map((point, i) => ({ id: String(i), label: point.label + (point.incomplete ? " · Incomplete" : ""), detail: point.detail }))}
+      selected={String(index)} choose={(value) => choose(Number(value))} close={() => setValuesOpen(false)} />}
   </>;
+}
+
+function Diamond({ x, y, radius, color }: { x: number; y: number; radius: number; color: string }) {
+  return <Path d={`M${x},${y - radius}L${x + radius},${y}L${x},${y + radius}L${x - radius},${y}Z`}
+    fill="none" stroke={color} strokeWidth={1.5} />;
 }

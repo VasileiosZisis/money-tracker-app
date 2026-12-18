@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const fixtureHost = "127.0.0.1";
-export const fixturePort = "55437";
+// Windows can reserve the original port for Hyper-V. Keep an explicit second
+// loopback port outside the dynamic range for an independently attested fixture.
+const fixturePorts = new Set(["55437", "45437"]);
 export const fixtureStages = ["fresh", "upgrade", "web"] as const;
 export type FixtureStage = typeof fixtureStages[number];
 export const targetRejected = "Disposable PostgreSQL fixture rejected";
@@ -70,13 +72,13 @@ export function validateFixtureTarget(env: Env, manifest: unknown, stage: Fixtur
   try {
     const url = new URL(connectionString);
     const options = [...url.searchParams.entries()];
-    if (url.protocol !== "postgresql:" || url.hostname !== fixtureHost || url.port !== fixturePort ||
+    if (url.protocol !== "postgresql:" || url.hostname !== fixtureHost || !fixturePorts.has(url.port) ||
       url.username !== user || url.pathname !== "/" + database || !/^[0-9a-f]{64}$/.test(url.password) ||
       url.hash || connectionString.endsWith("#") || options.length !== 2 ||
       url.searchParams.get("sslmode") !== "verify-full" || url.searchParams.get("sslrootcert") !== caPath) {
       reject();
     }
-    return { ...config, connectionString, host: fixtureHost, port: Number(fixturePort), database, user, password: url.password, caPath };
+    return { ...config, connectionString, host: fixtureHost, port: Number(url.port), database, user, password: url.password, caPath };
   } catch {
     return reject();
   }

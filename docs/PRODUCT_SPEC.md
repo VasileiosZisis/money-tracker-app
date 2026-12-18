@@ -276,6 +276,13 @@ All transaction operations are scoped to the authenticated user.
 monthly cashflow and category behavior without presenting historical results as
 a budget, recommendation, or amount available to spend.
 
+On the E2 Android development candidate, native Insights opens Cash flow
+with a six-completed-month default and the same server results as web. Native
+inspection starts on the incomplete current month when available. It retains
+the inspected month across periods while that month is eligible and opens
+Transactions for both types and all categories in that month. Spending habits
+and Changes open their sections in the authenticated web app.
+
 The contextual app bar identifies the route. **Cash flow** contains Monthly
 result. **Spending habits** contains Income and spending consistency, Spending
 composition, and Category Spending Trends. **Changes over time** contains

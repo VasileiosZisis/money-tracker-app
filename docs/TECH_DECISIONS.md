@@ -777,6 +777,11 @@ Insights-page interaction rules:
 - read Insights data directly in the web server page through the shared
   server-only Insights reader. Mobile uses the authenticated, bounded
   `/api/v1/insights` GET with the same reader and statistical builders
+- key native Insights reads by session cache, requested period and account
+  local date, current month, currency and time zone. Consume the scope's abort
+  signal and validate the period and returned account clock before publishing
+  data. If a read crosses midnight, recheck the account clock and load the
+  new key. Keep numerical chart coordinates separate from exact labels
 - use URL-backed `categoryId`, `period=3|6|12`, `changeWindow=1|3|6`, and
   `changeMonth=YYYY-MM` controls, with 6 completed months as the default shared
   Insights period and 3 months as the default Drivers window; `categoryId` is

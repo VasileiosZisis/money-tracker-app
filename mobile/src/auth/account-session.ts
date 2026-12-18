@@ -51,6 +51,14 @@ const profileKey = ["me"] as const;
 const initial: Snapshot = { phase: "starting", account: null, accessExpiresAt: null, busy: true, notice: null };
 const gone = new Error("Session ended");
 
+export const insightsQueryKey = ["finance", "insights"] as const;
+
+function cancelInsights(cache: QueryClient) {
+  // An initial fetch with no cached data can otherwise be reused by an
+  // invalidation, even if it already read a snapshot from before the write.
+  void cache.cancelQueries({ queryKey: insightsQueryKey });
+}
+
 function mutationMarker(value: PendingWrite | null): value is PendingMutation {
   return value !== null && "operation" in value;
 }
@@ -428,7 +436,8 @@ export function createAccountSession(
       }
       // Receipts do not expose transaction effects. Refresh Insights for any recorded plan recovery.
       if (outcome === "recorded" || (outcome === "saved" && (marker.operation === "plan.generate" || marker.operation === "plan.undo"))) {
-        void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "insights"] }).catch(() => {});
+        cancelInsights(lifecycle.cache);
+        void lifecycle.cache.invalidateQueries({ queryKey: insightsQueryKey }).catch(() => {});
       }
       return;
     }
@@ -437,6 +446,7 @@ export function createAccountSession(
       void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "adjustments"] }).catch(() => {});
       return;
     }
+    if (outcome !== "closed") cancelInsights(lifecycle.cache);
     void lifecycle.cache.invalidateQueries({ queryKey: ["finance"], predicate: ({ queryKey }) =>
       queryKey[1] !== "adjustments" && (outcome !== "closed" || queryKey[1] !== "insights") }).catch(() => {});
   }

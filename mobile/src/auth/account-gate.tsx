@@ -6,7 +6,7 @@ import { AppState, Platform } from "react-native";
 
 import { formatAccountDate } from "../finance/format";
 import { createAccountApi } from "./account-api";
-import { createAccountSession, type AccountSession } from "./account-session";
+import { createAccountSession, insightsQueryKey, type AccountSession } from "./account-session";
 import { requestGoogleIdToken } from "./google-sign-in";
 import { createSecureSessionStorage } from "./secure-session-storage";
 
@@ -17,6 +17,7 @@ function getAccountGate() {
   const origin: string = settings.origin;
   return {
     setupUrl: origin + "/setup",
+    insightsUrl: origin + "/insights",
     session: createAccountSession(
       createAccountApi(origin, fetch),
       createSecureSessionStorage(origin),
@@ -54,7 +55,10 @@ export function useAccountGate(session: AccountSession) {
       if (status === "active") {
         void session.revalidate().then(() => {
           const scope = session.getFinancialScope();
-          if (scope?.ready) return scope.cache.invalidateQueries({ queryKey: ["finance"] });
+          if (scope?.ready) {
+            return scope.cache.cancelQueries({ queryKey: insightsQueryKey })
+              .then(() => scope.cache.invalidateQueries({ queryKey: ["finance"] }));
+          }
         });
       }
     });

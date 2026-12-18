@@ -205,6 +205,11 @@ removal. Do not use an existing PostgreSQL service or persistent database.
 
 ## Provisioning after approval
 
+The test guard also permits pinned loopback port `45437` when Windows
+reserves `55437`. If using the alternate port, substitute it throughout the
+procedure. Run ID, fixture role, manifest, TLS and database identity checks
+apply on either port.
+
 Use a fresh PowerShell session at the repository root with the installed
 Node.js and npm dependencies. Do not load application dotenv files or
 export application secrets. Run each block sequentially and stop on the

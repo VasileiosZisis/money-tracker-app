@@ -245,11 +245,14 @@ observations separately from the owner-confirmed results.
 
 ### E — Insights
 
-**Status** — The owner approved the [implementation plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md)
-and authorized E1 on `mobile-dev`. E1 is submitted for independent review
-with the web baseline, shared reads, mobile API and typed client contract.
-The native Insights route retains its web handoff pending later UI work.
-[E1 verification](MOBILE_PHASE_E1_VERIFICATION.md)
+**Status** — The owner accepted the E1 web baseline, shared reads, mobile API
+and typed client at `57e72cf75879904df677a5cefd2dd57adc20ac7f` after independent
+review and authorized E2. E2 brings Cash flow to native Insights on
+`mobile-dev` and provides explicit web links for Spending habits and Changes.
+E2 approval follows independent review and required Samsung owner testing.
+[Implementation plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
+[E1 verification](MOBILE_PHASE_E1_VERIFICATION.md) ·
+[E2 verification and owner checklist](MOBILE_PHASE_E2_VERIFICATION.md)
 
 Expose existing historical analysis server-side and build touch-friendly
 charts, text summaries, and independent period/category controls. Use the same

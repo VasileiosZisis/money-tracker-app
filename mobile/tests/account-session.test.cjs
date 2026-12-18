@@ -128,6 +128,30 @@ test("a late financial response cannot populate the cache after a sign-out and s
   assert.equal(old.cache.getQueryData(key), undefined);
 });
 
+test("a late Insights read is discarded even when the next account has the exact same query key", async (t) => {
+  const { cashFlowQuery } = require("../src/finance/insights-cash-flow.ts");
+  const began = deferred();
+  const late = deferred();
+  const { session, api } = await fixture(t);
+  api.insights = async () => { began.resolve(); return late.promise; };
+  await session.start();
+  await session.signIn();
+  const old = session.getFinancialScope();
+  const { key, query } = cashFlowQuery("6", old.account);
+  const pending = assert.rejects(old.cache.fetchQuery({ queryKey: key, queryFn: ({ signal }) => old.insights(query, signal) }));
+  await began.promise;
+  await session.signOut();
+  await session.signIn();
+  const current = session.getFinancialScope();
+  const fresh = { currency: "EUR", monthlyResult: { months: [] } };
+  api.insights = async () => fresh;
+  await current.cache.fetchQuery({ queryKey: key, queryFn: ({ signal }) => current.insights(query, signal) });
+  late.resolve({ currency: "EUR", monthlyResult: { months: [{ totalIncome: "12.50" }] } });
+  await pending;
+  assert.equal(old.cache.getQueryData(key), undefined);
+  assert.deepEqual(current.cache.getQueryData(key), fresh);
+});
+
 test("a late setup rejection after renewal cannot hide the next account", async (t) => {
   const replay = deferred();
   const finish = deferred();
@@ -192,7 +216,7 @@ test("the expense form keeps exact amount strings and validates account-local ca
 
 test("Insights follows financial session reads and invalidates for actual and category writes", async (t) => {
   const { session, api } = await fixture(t);
-  const key = ["finance", "insights", 6];
+  const { cashFlowQuery } = require("../src/finance/insights-cash-flow.ts");
   const query = { period: 6, changeWindow: 3 };
   api.insights = t.mock.fn(async () => ({ currency: "EUR" }));
   api.createExpense = t.mock.fn(async () => ({ id: "expense" }));
@@ -200,6 +224,7 @@ test("Insights follows financial session reads and invalidates for actual and ca
   await session.start();
   await session.signIn();
   const scope = session.getFinancialScope();
+  const { key } = cashFlowQuery("6", scope.account);
   const signal = new AbortController().signal;
   assert.deepEqual(await scope.insights(query, signal), { currency: "EUR" });
   assert.deepEqual(api.insights.mock.calls[0].arguments.slice(0, 2), [query, tokens("a").accessToken]);
@@ -234,12 +259,55 @@ test("Insights conservatively invalidates recorded plan recovery but leaves clos
       } });
       await session.start();
       const scope = session.getFinancialScope();
-      const key = ["finance", "insights", 6];
+      const { cashFlowQuery } = require("../src/finance/insights-cash-flow.ts");
+      const { key } = cashFlowQuery("12", scope.account);
       scope.cache.setQueryData(key, { currency: "EUR" });
       assert.equal((await scope.reconcileMutation(scope.pendingMutation)).status, status);
       assert.equal(scope.cache.getQueryState(key).isInvalidated, status === "recorded");
       await session.signOut();
     });
+  }
+});
+
+test("recorded transaction recovery aborts an uncached pre-write Cash flow response and reloads", { timeout: 5000 }, async (t) => {
+  const { QueryObserver } = require("@tanstack/react-query");
+  const { cashFlowQuery } = require("../src/finance/insights-cash-flow.ts");
+  const { session, api } = await fixture(t, { refreshToken: tokens("a").refreshToken,
+    pendingMutation: { key: expenseKey, operation: "transaction.delete" } }, { api: {
+    reconcileMutation: async () => ({ status: "recorded", id: "expense" }),
+  } });
+  await session.start();
+  const scope = session.getFinancialScope();
+  const { key, query } = cashFlowQuery("3", scope.account);
+  const revised = { monthlyResult: { months: [{ result: "-12.50" }] } };
+  const firstSnapshot = deferred();
+  const started = deferred();
+  api.insights = t.mock.fn(async () => revised);
+  api.insights.mock.mockImplementationOnce(async (_query, _token, _lifecycleSignal, signal) => {
+    started.resolve(signal);
+    return firstSnapshot.promise;
+  });
+  const observer = new QueryObserver(scope.cache, {
+    queryKey: key, queryFn: ({ signal }) => scope.insights(query, signal), staleTime: 30_000,
+  });
+  const refreshed = deferred();
+  const unsubscribe = observer.subscribe(({ data }) => {
+    if (data?.monthlyResult.months[0]?.result === "-12.50") refreshed.resolve(data);
+  });
+  try {
+    const firstSignal = await started.promise;
+    assert.equal(observer.getCurrentResult().data, undefined);
+    assert.equal((await scope.reconcileMutation(scope.pendingMutation)).status, "recorded");
+    assert.equal(firstSignal.aborted, true);
+    const data = await refreshed.promise;
+    assert.equal(data.monthlyResult.months[0].result, "-12.50");
+    firstSnapshot.resolve({ monthlyResult: { months: [{ result: "0.00" }] } });
+    await firstSnapshot.promise;
+    assert.equal(observer.getCurrentResult().data, data);
+    assert.equal(api.insights.mock.callCount(), 2);
+  } finally {
+    unsubscribe();
+    await session.signOut();
   }
 });
 
