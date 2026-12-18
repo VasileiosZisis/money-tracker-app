@@ -12,6 +12,7 @@ DECLARE
   owner_id constant text := 'phase-e2-review';
   payroll constant text := 'phase-e2-review-payroll';
   spending constant text := 'phase-e2-review-spending';
+  utilities constant text := 'phase-e2-review-utilities';
   today date := (clock_timestamp() AT TIME ZONE 'Europe/Chisinau')::date;
   start_month date := date_trunc('month', today);
 BEGIN
@@ -35,9 +36,13 @@ BEGIN
     (spending, owner_id, 'Fictional household', 'EXPENSE', start_month - interval '13 months', now())
   ON CONFLICT ("id") DO NOTHING;
 
+  INSERT INTO "Tag" ("id", "categoryId", "name", "updatedAt")
+  VALUES (utilities, spending, 'Fictional utilities', now())
+  ON CONFLICT ("id") DO NOTHING;
+
   -- Keep the same seed rows across review scenarios. Future-date the excluded
   -- sample rows so the real account-local eligibility rules produce each state.
-  INSERT INTO "Transaction" ("id", "userId", "type", "amount", "localDate", "categoryId", "source", "updatedAt")
+  INSERT INTO "Transaction" AS existing ("id", "userId", "type", "amount", "localDate", "categoryId", "tagId", "source", "updatedAt")
   SELECT 'phase-e2-actual-' || actual.kind || '-' || samples.age, owner_id, actual.kind::"TransactionType", actual.amount,
     to_char(
       CASE WHEN scenario = 'empty' OR (scenario = 'current' AND samples.age > 0) OR (scenario = 'limited' AND samples.age > 2)
@@ -45,7 +50,7 @@ BEGIN
         WHEN samples.age = 0 THEN today
         ELSE start_month - make_interval(months => samples.age)
       END, 'YYYY-MM-DD'),
-    actual.category_id, 'Fictional Cash flow review', now()
+    actual.category_id, CASE WHEN actual.kind = 'EXPENSE' THEN utilities END, 'Fictional Cash flow review', now()
   FROM (VALUES
     (12, 1180.25, 1120.15), (11, 1100.00, 1185.00), (10, 1230.25, 1305.50),
     (9, 1350.50, 1160.40), (8, 1280.00, 1380.00), (7, 1300.00, 1300.00),
@@ -54,7 +59,10 @@ BEGIN
   ) AS samples(age, income, expense)
   CROSS JOIN LATERAL (VALUES ('INCOME', samples.income, payroll), ('EXPENSE', samples.expense, spending))
     AS actual(kind, amount, category_id)
-  ON CONFLICT ("id") DO UPDATE SET "localDate" = EXCLUDED."localDate", "updatedAt" = now();
+  ON CONFLICT ("id") DO UPDATE SET "localDate" = EXCLUDED."localDate",
+    "tagId" = CASE WHEN existing."categoryId" = spending AND existing."type" = 'EXPENSE'
+      THEN coalesce(existing."tagId", EXCLUDED."tagId") ELSE existing."tagId" END,
+    "updatedAt" = now();
 END
 $seed$;
 COMMIT;

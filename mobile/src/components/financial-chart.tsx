@@ -5,7 +5,7 @@ import Svg, { G, Circle, Line, Path, Rect, Text } from "react-native-svg";
 
 import { Action, Amount, Card, Copy, MoneyRow, Picker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
-import { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } from "./chart-geometry";
+import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } from "./chart-geometry";
 
 export type FinancialChartPoint = {
   label: string;
@@ -111,8 +111,9 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
     {showLegend && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {names.map((name, i) => <View key={name} style={{ gap: 5, flexDirection: "row", alignItems: "center" }}>
         <View style={{ height: 3, width: 14, backgroundColor: seriesColors[i] }} />
-        {distinguishSeries && <View style={{ height: 7, width: 7, backgroundColor: seriesColors[i],
-          borderRadius: i === 0 ? 4 : 0, transform: [{ rotate: i === 1 ? "45deg" : "0deg" }] }} />}
+        {distinguishSeries && <Svg width={12} height={12} viewBox="0 0 16 16" accessible={false}>
+          <CashFlowMarker x={8} y={8} series={i === 1 ? 1 : 0} color={seriesColors[i]} surface={palette.surface} />
+        </Svg>}
         <Copy variant="small" tone="mutedForeground">{name}</Copy>
       </View>)}
       {partial && <Copy variant="small" tone="mutedForeground">◌ Incomplete month · actuals to date</Copy>}
@@ -144,18 +145,24 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
               return <G key={i}>
                 {!!paths.complete && <Path d={paths.complete} stroke={color} strokeWidth={2} fill="none" />}
                 {!!paths.incomplete && <Path d={paths.incomplete} stroke={color} strokeWidth={2} fill="none" strokeDasharray="5 4" />}
-                {markers.filter((point) => point.index !== index).map(({ index: point, x, y, hollow }) => distinguishSeries && i === 1
-                  ? <Diamond key={point} x={x} y={y} radius={6} color={color} />
-                  : <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={1.4} />)}
+                {!distinguishSeries && markers.filter((point) => point.index !== index).map(({ index: point, x, y, hollow }) =>
+                  <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={1.4} />)}
               </G>;
             })}
-            {selected.values.map((value, i) => {
+            {distinguishSeries ? cashFlowMarkerOrder.map((i) => {
+              const style = { series: i, color: seriesColors[i], surface: palette.surface };
+              const value = selected.values[i];
+              return <G key={i}>
+                {series[i]?.markers.filter((point) => point.index !== index).map(({ index: month, x, y, hollow }) =>
+                  <CashFlowMarker key={month} x={x} y={y} incomplete={hollow} {...style} />)}
+                {value != null && Number.isFinite(value) && <CashFlowMarker x={activeX} y={scale(value)}
+                  selected incomplete={selected.incomplete} {...style} />}
+              </G>;
+            }) : selected.values.map((value, i) => {
               if (value === null || !Number.isFinite(value)) return null;
               const color = seriesColors[i % seriesColors.length];
-              return distinguishSeries && i === 1 ? <Diamond key={i} x={activeX} y={scale(value)} radius={8} color={color} />
-                : <Circle key={i} cx={activeX} cy={scale(value)} r={distinguishSeries ? 3.5 : 4.5}
-                  fill={selected.incomplete ? palette.surface : color}
-                  stroke={distinguishSeries ? color : palette.foreground} strokeWidth={1.4} />;
+              return <Circle key={i} cx={activeX} cy={scale(value)} r={4.5}
+                fill={selected.incomplete ? palette.surface : color} stroke={palette.foreground} strokeWidth={1.4} />;
             })}
           </>}
           {labelsAt.map((i, order) => <Text key={i} x={order === labelsAt.length - 1 && order !== 0 ? width - 2 : dx(i)}
@@ -181,7 +188,11 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   </>;
 }
 
-function Diamond({ x, y, radius, color }: { x: number; y: number; radius: number; color: string }) {
-  return <Path d={`M${x},${y - radius}L${x + radius},${y}L${x},${y + radius}L${x - radius},${y}Z`}
-    fill="none" stroke={color} strokeWidth={1.5} />;
+function CashFlowMarker({ x, y, series, color, surface, selected = false, incomplete = false }: {
+  x: number; y: number; series: typeof cashFlowMarkerOrder[number]; color: string; surface: string; selected?: boolean; incomplete?: boolean;
+}) {
+  const { radius, ...paint } = cashFlowMarkerStyle(series, selected, incomplete, color, surface);
+  return series === 1
+    ? <Path d={`M${x},${y - radius}L${x + radius},${y}L${x},${y + radius}L${x - radius},${y}Z`} {...paint} />
+    : <Circle cx={x} cy={y} r={radius} {...paint} />;
 }

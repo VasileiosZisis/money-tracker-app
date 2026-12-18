@@ -13,6 +13,7 @@ import { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsA
 import { segmentsStack, selectorPairGap, selectorPairWidths } from "./control-layout";
 import { FormFieldFocus, FormScrollView } from "./form-scroll";
 import { NativeIcon, type IconName } from "./native-icon";
+import { matchingPickerChoices, type Choice } from "./picker-options";
 
 type NativeView = ComponentRef<typeof View>;
 const FocusScope = createContext<{
@@ -450,10 +451,9 @@ export function PreviewLabel() {
   </View>;
 }
 
-export type Choice = { id: string; label: string; detail?: string };
-export function SelectionSheet({ title, children, close, initialFocus, restoreFocusTo, keyboardForm, footer }: PropsWithChildren<{
+export function SelectionSheet({ title, children, close, initialFocus, restoreFocusTo, keyboardForm, fillViewport, footer }: PropsWithChildren<{
   title: string; close: () => void; initialFocus?: RefObject<NativeView | null>; restoreFocusTo?: RefObject<NativeView | null>;
-  keyboardForm?: boolean; footer?: ReactNode;
+  keyboardForm?: boolean; fillViewport?: boolean; footer?: ReactNode;
 }>) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
@@ -466,7 +466,8 @@ export function SelectionSheet({ title, children, close, initialFocus, restoreFo
       behavior={Platform.OS === "ios" ? "padding" : keyboardForm ? "height" : undefined}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
       <SafeAreaView edges={["bottom", "left", "right"]} accessibilityViewIsModal onAccessibilityEscape={close} style={{
-        maxHeight: "85%", borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: palette.surface,
+        height: fillViewport ? "85%" : undefined, maxHeight: "85%",
+        borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: palette.surface,
       }}>
         <View style={[styles.detailHeader, { borderBottomColor: palette.border }]}>
           <View style={{ flex: 1 }}><Copy accessibilityRole="header" variant="heading">{title}</Copy></View>
@@ -483,19 +484,25 @@ export function Picker({ title, options, selected, choose, close, ordered, searc
   title: string; options: readonly Choice[]; selected?: string; choose: (id: string) => void; close: () => void; ordered?: boolean; searchable?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const search = query.trim().toLocaleLowerCase();
-  const visible = options.filter((item) => [item.label, item.detail].some((value) => value?.toLocaleLowerCase().includes(search)));
-  if (!ordered) visible.sort((a, b) => Number(Boolean(a.id)) - Number(Boolean(b.id)) || a.label.localeCompare(b.label));
-  return <SelectionSheet title={title} close={close}>
-        <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingTop: 4, gap: 3 }]}
-          data={visible} keyExtractor={(item) => item.id}
-          ListHeaderComponent={searchable ? <Field label="Search" value={query} onChangeText={setQuery} /> : undefined}
-          ListEmptyComponent={<Feedback text="No matching options." />}
-          renderItem={({ item }) => <Action label={item.detail ? `${item.label} · ${item.detail}` : item.label}
-            accessibilityLabel={item.label + (item.detail ? ", " + item.detail : "")} kind="sheetRow"
-            selected={item.id === selected} icon={item.id === selected ? "check" : undefined}
-            onPress={() => { Keyboard.dismiss(); choose(item.id); close(); }} />}
-        />
+  const list = useRef<FlatList<Choice>>(null);
+  const visible = matchingPickerChoices(options, query, ordered);
+  const dismiss = () => { Keyboard.dismiss(); close(); };
+  return <SelectionSheet title={title} close={dismiss} keyboardForm={searchable} fillViewport={searchable}>
+    {searchable && <View style={{ paddingHorizontal: tokens.space.gutter, paddingTop: 4 }}>
+      <Field label="Search" value={query} onChangeText={(text) => {
+        setQuery(text);
+        list.current?.scrollToOffset({ offset: 0, animated: false });
+      }} />
+    </View>}
+    <FlatList ref={list} style={searchable ? { flex: 1, minHeight: 0 } : undefined} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, { paddingTop: 4, gap: 3 }]}
+      data={visible} keyExtractor={(item) => item.id}
+      ListEmptyComponent={<Feedback text="No matching options." />}
+      renderItem={({ item }) => <Action label={item.detail ? `${item.label} · ${item.detail}` : item.label}
+        accessibilityLabel={item.label + (item.detail ? ", " + item.detail : "")} kind="sheetRow"
+        selected={item.id === selected} icon={item.id === selected ? "check" : undefined}
+        onPress={() => { Keyboard.dismiss(); choose(item.id); close(); }} />}
+    />
   </SelectionSheet>;
 }
 

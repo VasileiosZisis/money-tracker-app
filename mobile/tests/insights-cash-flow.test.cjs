@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const { QueryClient, QueryObserver } = require("@tanstack/react-query");
 const { cashFlowPeriods, cashFlowPresentation, cashFlowQuery, cashFlowTransactionFilters, defaultCashFlowPeriod,
   inspectedCashFlowMonth, matchCashFlowResponse } = require("../src/finance/insights-cash-flow.ts");
-const { chartIndexAt, chartLabelIndices } = require("../src/components/chart-geometry.ts");
+const { cashFlowMarkerOrder, cashFlowMarkerStyle, chartIndexAt, chartLabelIndices } = require("../src/components/chart-geometry.ts");
 
 const clock = { currency: "USD", localDate: "2026-12-31", currentMonth: "2026-12", timeZone: "Europe/Chisinau" };
 const point = (month, totalIncome, totalExpenses, result, isCurrentMonth = false) =>
@@ -71,6 +71,21 @@ test("a dense thirteen-point plot reduces labels while every month remains separ
   assert.ok(chartLabelIndices(13, right - left, 73).length < 13);
   for (let i = 0; i < 13; i++) {
     assert.equal(chartIndexAt(left + (right - left) * i / 12, left, right, 13), i);
+  }
+});
+
+test("cash flow markers fill completed points, hollow incomplete points, and preserve both shapes at an exact overlap", () => {
+  assert.deepEqual(cashFlowMarkerOrder, [1, 0]);
+  for (const selected of [false, true]) {
+    for (const incomplete of [false, true]) {
+      const diamond = cashFlowMarkerStyle(1, selected, incomplete, "spending", "surface");
+      const circle = cashFlowMarkerStyle(0, selected, incomplete, "income", "surface");
+      assert.equal(diamond.fill, incomplete ? "surface" : "spending");
+      assert.equal(circle.fill, incomplete ? "surface" : "income");
+      assert.equal(diamond.stroke, "spending");
+      assert.equal(circle.stroke, incomplete ? "income" : "surface");
+      assert.ok(diamond.radius / Math.SQRT2 > circle.radius + circle.strokeWidth / 2);
+    }
   }
 });
 

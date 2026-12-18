@@ -5,6 +5,11 @@ The owner accepted the E1 data foundation at
 review and Samsung owner testing. [Phase E plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
 [Insights API](MOBILE_AUTH_API.md#phase-e1-insights)
 
+The original E2 candidate `3f78f1e775720756837ad6bfb4a1f4010d9b37c5`
+passed independent implementation review. The owner reported a blocked search
+flow in the Chart values picker on Samsung. Formal acceptance is open pending
+review and owner retesting of the [two corrections](#e2-r01-and-e2-r02-corrections).
+
 ## What to review
 
 Native Insights opens to Cash flow. The shared selector requests 3, 6 or 12
@@ -13,8 +18,8 @@ coverage separately. A short tracked history can have a median with a
 limited-history message. Before the first completed tracked month, the
 median is unavailable. A tracked break-even month shows its real zero.
 
-The solid lines show completed income and spending. Circles and diamonds
-identify the two series. A dashed end segment and hollow markers show
+The solid lines show completed income and spending. Filled circles and
+diamonds identify the two series. A dashed end segment and hollow markers show
 incomplete current actuals. Tap the plot or open the month selector below
 it to read exact income, spending and signed net. The initial incomplete
 month, or a month explicitly chosen later, stays selected while eligible.
@@ -124,8 +129,90 @@ restored after capture.
 
 The private web endpoint uses the approved tailnet-only Serve route.
 The observed HTTPS certificate is valid until February 22, 2027 at 16:54 UTC.
-The dedicated review database uses a pinned fixture CA, with its leaf valid
-until December 20, 2026 at 20:51 UTC.
+The dedicated review database uses a pinned fixture CA. The leaf is valid
+until December 20, 2026 at 20:51 UTC. The CA expires first, at 20:46 UTC the
+same day, which sets the effective expiry for the review database.
+
+## E2-R01 and E2-R02 corrections
+
+| Finding | Resolution |
+| --- | --- |
+| E2-R01 · Chart markers | The legend and plot now share the filled circle and diamond symbols. Incomplete points use the hollow versions, dashed segments, and the existing explicit label. At a shared position, the smaller income circle is drawn over the larger spending diamond. The circle's surface-colored ring separates the two shapes without relying on hue. |
+| E2-R02 · Searchable picker keyboard | The shared picker enables Android keyboard avoidance and sizes the sheet to the available viewport. The search field is anchored outside the scrolling result list, so filtering keeps the field focused and in place. Result taps work with the keyboard open. Close and Back follow the existing modal focus-return path. |
+
+The owner reported that filtering worked while the search text and results
+slipped behind the keyboard. Developer reproduction on the baseline found
+the IME began at pixel 1400. Filtering to `May` moved the focused field to
+pixel 1920 and the result to pixel 2065. In a separate diagnostic build,
+enabling Android avoidance alone brought both above the keyboard but the
+sheet header still moved down 592 pixels as the list shrank. The baseline
+had two contributing layout problems. Its Android keyboard avoidance was
+off for the shared picker, and the bottom-anchored sheet was content-sized
+with Search inside the list header. The correction separates the viewport,
+the search field, and the scrollable results.
+
+### Focused owner retest
+
+Open CashContour Dev at `http://127.0.0.1:8095` on the Samsung. Use the existing
+fictional review account over the approved private tailnet.
+
+1. In Insights, choose **12**, scroll to the current inspection, and open
+   **Chart values**. Scroll from December 2025 to the incomplete December
+   2026. All 13 months should be reachable.
+2. Tap **Search** and type `May`. The caret, entered text and the full May
+   result should stay visible above the Samsung keyboard. Clear it and try
+   `Nov`, `qzxqzx` for no results, and `Decem` for two results. Try
+   `2026` and scroll the results while keeping the keyboard open.
+3. Type `May` again and tap **May 2026** with the keyboard open. The sheet
+   should close and show income and spending of €1,300.00 each and net €0.00.
+   The circle and diamond should both be visible at May. December's hollow
+   markers and dashed lines should still identify its incomplete actuals.
+4. Reopen, type a query, and press Android Back once to hide the keyboard
+   while keeping the sheet and query. Press Back again to close, then reopen
+   and confirm the search is empty. Also try closing with **X** while typing.
+5. Repeat the keyboard check in Light and Dark at normal and 130% system text.
+   In Transactions, search for **Fictional household**, then **Fictional
+   utilities** in its subcategory picker. Try searching a different month
+   in the Dashboard month picker. Restore the original text size and theme
+   after testing.
+
+### Correction verification
+
+- The web and server suite passed 359 tests. The native suite passed 117,
+  including search cardinality, ordered months, classification search and
+  completed/incomplete marker geometry. Web lint, typecheck and the
+  production-format build passed. Native lint, typecheck and final Android
+  and iOS JavaScript exports passed.
+- Guarded PostgreSQL migrations, Phase E and Phase D passed at the
+  `upgrade` stage on the pinned local cluster. The run used a separate
+  disposable database that was dropped afterward. The owner database stayed
+  active. TLS checks rejected an untrusted CA and a wrong host. The private
+  web render still matched all three Cash flow periods.
+- General review found no blocking defect. The test auditor confirmed unit
+  coverage of the filtering and marker rules and identified device evidence
+  as the check for the shared picker layout and focus. Data isolation
+  review found and rechecked a guard on the fixture reseed that preserves
+  existing subcategories after an expense has been reclassified.
+- Mobile UX verified the keyboard captures at normal and 130% text, and
+  identified low contrast between directly overlapping completed fills.
+  The new surface-colored ring separates the marks. General and Mobile UX
+  source re-review found no remaining issue.
+
+The corrected shared picker passed developer-driven Samsung checks in
+Light and Dark at 100% and 130% system text. All 13 months were reachable.
+The checks compared the search and heading bounds with the visible IME
+during zero, one and multiple matches. They also exercised scrolling with
+the keyboard open, selecting a visible result, inspection after selection,
+keyboard-first Back, sheet dismissal, X and a clean query on reopening.
+The Transactions category and subcategory pickers and Dashboard month picker
+also accepted selections with the keyboard open. These are developer
+results. The owner reported the original blocker, and the correction is
+awaiting the owner's physical retest.
+
+The final Samsung captures include May's equal-value markers, December's
+dashed incomplete actuals, and `May` with its exact result above the open
+keyboard. Native screen-reader focus return remains part of the existing
+physical TalkBack and VoiceOver gates.
 
 ## Verification boundaries
 

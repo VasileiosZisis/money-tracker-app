@@ -40,3 +40,14 @@ export function showLineMarker(selected: boolean, incomplete: boolean,
   previous: number | null | undefined, next: number | null | undefined) {
   return selected || incomplete || (!Number.isFinite(previous) && !Number.isFinite(next));
 }
+
+// Draw the larger diamond first so an equal-valued income circle stays visible.
+export const cashFlowMarkerOrder = [1, 0] as const;
+
+export function cashFlowMarkerStyle(series: typeof cashFlowMarkerOrder[number], selected: boolean, incomplete: boolean,
+  color: string, surface: string) {
+  const radius = series === 1 ? (selected ? 8 : 6) : (selected ? 3.8 : 3.2);
+  // A surface-colored ring separates the completed circle from the diamond
+  // at an overlap, including when both series appear similar in monochrome.
+  return { radius, fill: incomplete ? surface : color, stroke: series === 0 && !incomplete ? surface : color, strokeWidth: 1.4 };
+}
