@@ -10,16 +10,23 @@ type AccountClock = Pick<InsightsData, "localDate" | "currentMonth" | "currency"
 type CashFlowResult = InsightsData["monthlyResult"];
 type CashFlowMonth = CashFlowResult["months"][number];
 
-export function cashFlowQuery(period: CashFlowPeriod, clock: AccountClock) {
-  const query: InsightsQuery = { period: period === "3" ? 3 : period === "12" ? 12 : 6 };
+export function cashFlowQuery(period: CashFlowPeriod, clock: AccountClock, categoryId?: string) {
+  const query: InsightsQuery = { period: period === "3" ? 3 : period === "12" ? 12 : 6, ...(categoryId ? { categoryId } : {}) };
   return {
     query,
-    key: ["finance", "insights", query.period, clock.localDate, clock.currentMonth, clock.currency, clock.timeZone] as const,
+    key: ["finance", "insights", query.period, clock.localDate, clock.currentMonth, clock.currency, clock.timeZone, categoryId ?? null] as const,
   };
+}
+
+export function sameInsightsPeriod(left: ReturnType<typeof cashFlowQuery>["key"], right?: readonly unknown[]) {
+  return right?.length === left.length && left.slice(0, -1).every((part, index) => right[index] === part);
 }
 
 export function matchCashFlowResponse(data: InsightsData, query: InsightsQuery, clock: AccountClock, recheckAccount: () => void) {
   if (data.selection.period !== query.period) throw new AccountApiError("INVALID_RESPONSE");
+  if ((data.selection.selectedCategoryId ?? null) !== null && data.selection.selectedCategoryId !== query.categoryId) {
+    throw new AccountApiError("INVALID_RESPONSE");
+  }
   if (data.localDate !== clock.localDate || data.currentMonth !== clock.currentMonth || data.currency !== clock.currency) {
     // The endpoint uses its own clock. A request can straddle account-local midnight.
     recheckAccount();
@@ -28,7 +35,7 @@ export function matchCashFlowResponse(data: InsightsData, query: InsightsQuery, 
   return data;
 }
 
-export function inspectedCashFlowMonth(months: readonly CashFlowMonth[], remembered?: string) {
+export function inspectedCashFlowMonth<T extends { month: string; isCurrentMonth: boolean }>(months: readonly T[], remembered?: string) {
   return months.find((point) => point.month === remembered)
     ?? months.find((point) => point.isCurrentMonth)
     ?? months.at(-1);
@@ -41,15 +48,13 @@ export function cashFlowTransactionFilters(point: CashFlowMonth): HistoryView {
 
 const isZero = (amount: string) => /^-?0+\.0+$/.test(amount);
 
-function signedResult(amount: string, currency: string) {
+export function signedResult(amount: string, currency: string) {
   if (amount.startsWith("-")) return { label: formatMoney(amount, currency), tone: "destructive" as const };
   if (isZero(amount)) return { label: formatMoney(amount, currency), tone: "foreground" as const };
   return { label: "+" + formatMoney(amount, currency), tone: "success" as const };
 }
 
-export function cashFlowPresentation(data: InsightsData) {
-  const { history, monthlyResult, currency } = data;
-  const { typicalMonthlyResult, breakEvenGap } = monthlyResult;
+export function insightsCoverage(history: InsightsData["history"]) {
   const { coveredRange, requestedRange } = history;
   const rangeLabel = (range: NonNullable<typeof coveredRange>) => range.startMonth === range.endMonth
     ? formatPeriod(range.startMonth)
@@ -57,6 +62,14 @@ export function cashFlowPresentation(data: InsightsData) {
   return {
     requestedRange: rangeLabel(requestedRange),
     coveredRange: coveredRange && rangeLabel(coveredRange),
+  };
+}
+
+export function cashFlowPresentation(data: InsightsData) {
+  const { history, monthlyResult, currency } = data;
+  const { typicalMonthlyResult, breakEvenGap } = monthlyResult;
+  return {
+    ...insightsCoverage(history),
     typical: typicalMonthlyResult === null ? null : signedResult(typicalMonthlyResult, currency),
     gap: breakEvenGap !== null && !isZero(breakEvenGap) ? formatMoney(breakEvenGap, currency) : null,
     points: monthlyResult.months.map((point) => {

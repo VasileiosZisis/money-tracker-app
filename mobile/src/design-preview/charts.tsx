@@ -3,18 +3,7 @@ import { percentWidth } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
 
 export { chartMonth, InspectChart } from "@/components/financial-chart";
-
-export function RangeGraphic({ middleStart, middleEnd, median, collapsed }: {
-  middleStart: number; middleEnd: number; median: number; collapsed?: boolean;
-}) {
-  const { palette } = useAppearance();
-  return <View importantForAccessibility="no-hide-descendants" style={{ height: 24, marginHorizontal: 2, justifyContent: "center" }}>
-    {!collapsed && <View style={{ height: 2, backgroundColor: palette.mutedForeground }} />}
-    <View style={{ position: "absolute", left: percentWidth(middleStart), width: percentWidth(middleEnd - middleStart),
-      minWidth: 3, height: 12, borderRadius: 4, backgroundColor: palette.accent }} />
-    <View style={{ position: "absolute", left: percentWidth(median), marginLeft: -1.5, height: 22, width: 3, backgroundColor: palette.primary }} />
-  </View>;
-}
+export { RangeGraphic } from "@/components/range-graphic";
 
 export function DivergingBar({ position, increase }: { position: number; increase: boolean }) {
   const { palette } = useAppearance();

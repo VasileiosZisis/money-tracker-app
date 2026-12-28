@@ -2,10 +2,12 @@
 
 **Owner approved.** The owner accepted the E1 shared Insights foundation at
 `57e72cf75879904df677a5cefd2dd57adc20ac7f` and authorized E2 Cash flow. The
-design decisions are recorded below. E2 requires independent review and
-Samsung owner testing before acceptance. [Phase D acceptance](MOBILE_PHASE_D_ACCEPTANCE.md) ·
+design decisions are recorded below. The owner accepted the corrected E2
+Android development candidate `f615d6d50ca321fcabfc15eb5b52aebd564722fa`
+and authorized E3 Spending habits. [Phase D acceptance](MOBILE_PHASE_D_ACCEPTANCE.md) ·
 [E1 verification](MOBILE_PHASE_E1_VERIFICATION.md) ·
-[E2 verification and owner checklist](MOBILE_PHASE_E2_VERIFICATION.md)
+[E2 acceptance and verification](MOBILE_PHASE_E2_VERIFICATION.md) ·
+[E3 verification and owner checklist](MOBILE_PHASE_E3_VERIFICATION.md)
 
 ## Scope and baseline
 
@@ -14,9 +16,9 @@ destination. Follow [Mobile Design Specification §9](MOBILE_DESIGN_SPEC.md#9-in
 the [product rules](PRODUCT_SPEC.md#insights), and the
 [parity plan](MOBILE_FEATURE_PARITY_PLAN.md#e--insights). Keep the existing
 Dashboard, Add action, drawer, tabs, authentication, and account settings.
-The authenticated native Insights route opens Cash flow in E2. Spending habits
-and Changes link to their corresponding signed-in web sections with the chosen
-shared period. The fictional design preview remains isolated.
+The authenticated native Insights route opens Cash flow. E3 adds Spending
+habits with the same shared period. Changes links to its signed-in web
+section with the chosen period. The fictional design preview remains isolated.
 The existing web page and its search parameters continue to work. Phase E is
 read-only and requires no schema migration, new chart dependency, additional
 platform distribution, or changes to forecasting and budgets.

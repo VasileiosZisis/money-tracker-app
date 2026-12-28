@@ -247,12 +247,14 @@ observations separately from the owner-confirmed results.
 
 **Status** — The owner accepted the E1 web baseline, shared reads, mobile API
 and typed client at `57e72cf75879904df677a5cefd2dd57adc20ac7f` after independent
-review and authorized E2. E2 brings Cash flow to native Insights on
-`mobile-dev` and provides explicit web links for Spending habits and Changes.
-E2 approval follows independent review and required Samsung owner testing.
+review. The owner accepted E2 Cash flow at `f615d6d50ca321fcabfc15eb5b52aebd564722fa`
+on `mobile-dev` as an Android development milestone after independent review
+and six successful focused Samsung retests. E3 adds the three native Spending
+habits analyses. Changes remains a signed-in web handoff.
 [Implementation plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
 [E1 verification](MOBILE_PHASE_E1_VERIFICATION.md) ·
-[E2 verification and owner checklist](MOBILE_PHASE_E2_VERIFICATION.md)
+[E2 acceptance and verification](MOBILE_PHASE_E2_VERIFICATION.md) ·
+[E3 verification and owner checklist](MOBILE_PHASE_E3_VERIFICATION.md)
 
 Expose existing historical analysis server-side and build touch-friendly
 charts, text summaries, and independent period/category controls. Use the same

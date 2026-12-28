@@ -30,6 +30,12 @@ export function chartIndexAt(x: number, left: number, right: number, count: numb
   return Math.max(0, Math.min(count - 1, Math.round((x - left) / (right - left) * (count - 1))));
 }
 
+export function chartPointBounds(left: number, right: number, count: number, vertical: boolean) {
+  const barWidth = vertical && count > 0 ? Math.min(20, (right - left) / count * 0.55) : 0;
+  const inset = barWidth > 0 ? barWidth / 2 + 1 : 0;
+  return { pointLeft: left + inset, pointRight: right - inset, barWidth };
+}
+
 export function chartLabelIndices(count: number, width: number, minGap: number) {
   if (count <= 1) return count === 1 ? [0] : [];
   const slots = Math.max(1, Math.min(count - 1, Math.floor(width / minGap)));

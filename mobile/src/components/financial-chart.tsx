@@ -5,7 +5,7 @@ import Svg, { G, Circle, Line, Path, Rect, Text } from "react-native-svg";
 
 import { Action, Amount, Card, Copy, MoneyRow, Picker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
-import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } from "./chart-geometry";
+import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartLabelIndices, chartPointBounds, showLineMarker } from "./chart-geometry";
 
 export type FinancialChartPoint = {
   label: string;
@@ -41,7 +41,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   const geometry = useMemo(() => {
     const values = points.flatMap((point) => point.values.filter((value): value is number => value !== null));
     if (reference !== undefined) values.push(reference);
-    const axis = chartAxis(values, vertical || semanticMoney);
+    const axis = chartAxis(vertical && values.every((value) => value === 0) ? [0, 1] : values, vertical || semanticMoney);
     const step = axis.ticks.length > 1 ? axis.ticks[1] - axis.ticks[0] : axis.high - axis.low;
     const peak = Math.max(Math.abs(axis.low), Math.abs(axis.high));
     const significantDigits = Math.max(4, Math.min(15, Math.ceil(Math.log10(peak / step)) + 2));
@@ -60,12 +60,12 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
     });
     const left = Math.min(width * 0.43, Math.max(...labels.map((label) => label.length)) * labelSize * 0.64 + 9);
     const right = Math.max(left + 25, width - 18);
-    const plotWidth = right - left;
+    const { pointLeft, pointRight, barWidth } = chartPointBounds(left, right, points.length, !!vertical);
     const top = 10;
     const scale = (y: number) => bottom - (y - axis.low) / (axis.high - axis.low) * (bottom - top);
-    const dx = (i: number) => points.length === 1 ? (left + right) / 2 : left + i / (points.length - 1) * plotWidth;
+    const dx = (i: number) => points.length === 1 ? (left + right) / 2 : pointLeft + i / (points.length - 1) * (pointRight - pointLeft);
     const ticks = axis.ticks.map((tick, i) => ({ tick, label: labels[i - 1] === labels[i] ? "" : labels[i], y: scale(tick) }));
-    const labelsAt = chartLabelIndices(points.length, plotWidth, 57 * Math.min(fontScale, 1.5));
+    const labelsAt = chartLabelIndices(points.length, pointRight - pointLeft, 57 * Math.min(fontScale, 1.5));
     const series = names.map((_, seriesIndex) => {
       const paths = { complete: "", incomplete: "" };
       const markers: { index: number; x: number; y: number; hollow: boolean }[] = [];
@@ -86,16 +86,16 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       });
       return { paths, markers };
     });
-    return { top, left, right, dx, scale, ticks, labelsAt, series, plotWidth };
+    return { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, labelsAt, series };
   }, [bottom, currency, distinguishSeries, fontScale, labelSize, names, points, reference, semanticMoney, vertical, width]);
-  const { top, left, right, dx, scale, ticks, labelsAt, series, plotWidth } = geometry;
+  const { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, labelsAt, series } = geometry;
   function choose(i: number) {
     if (i === handledIndex.current) return;
     handledIndex.current = i;
     setPicked(i);
     onInspect?.(i);
   }
-  const selectAt = (x: number) => choose(chartIndexAt(x, left, right, points.length));
+  const selectAt = (x: number) => choose(chartIndexAt(x, pointLeft, pointRight, points.length));
   const pan = usePanGesture({ runOnJS: true, activeOffsetX: [-8, 8], failOffsetY: [-8, 8],
     onActivate: (event) => selectAt(event.x), onUpdate: (event) => selectAt(event.x) });
   const tap = useTapGesture({ runOnJS: true, maxDistance: 8, onActivate: (event) => selectAt(event.x) });
@@ -103,7 +103,6 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   if (!selected) return <Copy tone="mutedForeground">No chart values available.</Copy>;
   const partial = points.some((point) => point.incomplete);
   const activeX = dx(index);
-  const barWidth = Math.min(20, plotWidth / points.length * 0.55);
 
   const inspect = () => setValuesOpen(true);
 
@@ -123,7 +122,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       <View collapsable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}>
         <Svg width={width} height={bottom + labelSize + 14} pointerEvents="none">
-          {ticks.map(({ tick, label, y }) => <Line key={label + tick} x1={left} x2={width - 1} y1={y} y2={y}
+          {ticks.filter(({ tick }) => tick !== reference).map(({ tick, label, y }) => <Line key={label + tick} x1={left} x2={width - 1} y1={y} y2={y}
             stroke={tick === 0 ? palette.mutedForeground : palette.border} strokeWidth={tick === 0 ? 1.4 : 0.7} />)}
           {ticks.map(({ tick, label, y }) => <Text key={tick} x={left - 5} y={y + labelSize * 0.33}
             textAnchor="end" fill={palette.mutedForeground} fontSize={labelSize}>{label}</Text>)}
@@ -165,7 +164,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
                 fill={selected.incomplete ? palette.surface : color} stroke={palette.foreground} strokeWidth={1.4} />;
             })}
           </>}
-          {labelsAt.map((i, order) => <Text key={i} x={order === labelsAt.length - 1 && order !== 0 ? width - 2 : dx(i)}
+          {labelsAt.map((i, order) => <Text key={i} x={!vertical && order === labelsAt.length - 1 && order !== 0 ? width - 2 : dx(i)}
             y={bottom + labelSize + 5} textAnchor={order === 0 && labelsAt.length > 1 ? "start" :
               order === labelsAt.length - 1 && order !== 0 ? "end" : "middle"}
             fill={palette.mutedForeground} fontSize={labelSize}>{points[i].tickLabel ?? points[i].label}</Text>)}

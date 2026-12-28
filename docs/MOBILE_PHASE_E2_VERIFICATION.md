@@ -1,14 +1,17 @@
 # Phase E2 Cash flow review
 
 The owner accepted the E1 data foundation at
-`57e72cf75879904df677a5cefd2dd57adc20ac7f`. This E2 candidate is for independent
-review and Samsung owner testing. [Phase E plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
+`57e72cf75879904df677a5cefd2dd57adc20ac7f`. This document records the E2 Android
+development milestone. [Phase E plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
 [Insights API](MOBILE_AUTH_API.md#phase-e1-insights)
 
 The original E2 candidate `3f78f1e775720756837ad6bfb4a1f4010d9b37c5`
 passed independent implementation review. The owner reported a blocked search
-flow in the Chart values picker on Samsung. Formal acceptance is open pending
-review and owner retesting of the [two corrections](#e2-r01-and-e2-r02-corrections).
+flow in the Chart values picker on Samsung. The corrected candidate
+`f615d6d50ca321fcabfc15eb5b52aebd564722fa` passed independent review and the
+owner confirmed that all six focused physical Samsung retests passed.
+The owner formally accepted E2 at that commit on `mobile-dev` as an Android
+development milestone. E2-R01 and E2-R02 are closed.
 
 ## What to review
 
@@ -206,8 +209,9 @@ the keyboard open, selecting a visible result, inspection after selection,
 keyboard-first Back, sheet dismissal, X and a clean query on reopening.
 The Transactions category and subcategory pickers and Dashboard month picker
 also accepted selections with the keyboard open. These are developer
-results. The owner reported the original blocker, and the correction is
-awaiting the owner's physical retest.
+results. The owner's separate acceptance covers the six confirmed focused
+retests as a set. Individual observations beyond that confirmation have no
+owner-pass designation.
 
 The final Samsung captures include May's equal-value markers, December's
 dashed incomplete actuals, and `May` with its exact result above the open
@@ -223,7 +227,7 @@ applies. At extreme aggregate magnitudes, the server reads the full
 ungrouped input, with exact-cent parity against legacy row-order arithmetic
 still unmeasured. An executor timeout produces a retryable failure.
 
-Owner approval is pending. The [open Phase D observations and platform
+The [open Phase D observations and platform
 and release gates](MOBILE_PHASE_D_ACCEPTANCE.md#findings-and-outstanding-observations)
 remain in effect. Signed physical iOS, TalkBack and VoiceOver, optimized
 signed-release performance, advisory and EAS review remain separate checks.
