@@ -3,9 +3,46 @@
 The owner accepted the Android E2 development milestone at
 `f615d6d50ca321fcabfc15eb5b52aebd564722fa` and authorized E3. This candidate
 adds Income and spending consistency, Spending composition, and Category
-Spending Trends to the authenticated native Insights workspace. E3 awaits
-independent implementation review and physical owner retesting.
+Spending Trends to the authenticated native Insights workspace. The original
+E3 candidate passed independent review and the owner completed the Samsung
+review. The corrected candidate awaits independent review and focused owner
+retesting before formal acceptance.
 [E2 acceptance](MOBILE_PHASE_E2_VERIFICATION.md) · [Approved plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md)
+
+## Owner review of the original E3 candidate
+
+The owner rated all 14 areas Satisfactory at
+`bdaa770f13176d630a1d65def548a61c90dad5b1`.
+
+| Area | Owner result | Area | Owner result |
+| --- | --- | --- | --- |
+| Overall appearance | Satisfactory | Searchable category picker | Satisfactory |
+| Period controls | Satisfactory | Category eligibility | Satisfactory |
+| Income and spending consistency | Satisfactory | Monthly history and drill-down | Satisfactory |
+| Negative-result context | Satisfactory | Themes and larger text | Satisfactory |
+| Spending composition | Satisfactory | Limited and empty account histories | Satisfactory |
+| Composition navigation | Satisfactory | Responsiveness | Satisfactory |
+| Category trend chart | Satisfactory | Overall satisfaction | Satisfactory |
+
+The owner requested two visual corrections. Both still require the focused
+owner retest below.
+
+| Finding | Cause and correction |
+| --- | --- |
+| E3-R01 · Oversized expense category selector | On the baseline Samsung at 130% text, the outlined control was about 94 dp tall for the fictional Household name. The shared labeled selector let the value wrap without a line limit, with the field label inside the outline. Category Spending Trends now opts into a reusable compact value treatment. The field label sits outside the outline, the closed name is one line with ellipsis at normal text and at most two lines at enlarged text, and Archived is shown separately. The fixed indicator, at least 48 dp touch target, full accessible name, and full searchable picker row are preserved. |
+| E3-R02 · Horizontal-axis labels | The baseline used a fixed gap estimate without measuring rendered labels, and its first and last text anchors could shift their visual centers toward neighboring bars. The 12-month Samsung capture reproduced the displaced end labels and sparse repeated-year labels. The intermittent text collision the owner reported was not visible in that frame. Shared drawing now selects a collision-free subset of measured, scaled labels and centers them on the plot and hit-test coordinates. Abbreviated month ticks use a separate localized year caption for one or two years. Longer Total Balance ranges retain measured month/year ticks. All values remain selectable. |
+
+### Focused Samsung retest of the corrected candidate
+
+Use the full fictional E3 fixture in CashContour Dev at `http://127.0.0.1:8089`.
+Keep the Samsung connected over USB and to the approved Tailscale network.
+During baseline capture, Android closed the existing development client once
+after a display-setting change. Reopening CashContour Dev restored the session.
+
+1. In **Insights → Spending habits**, choose **Fictional household and community maintenance**. Check single-line ellipsis when needed at normal text and a two-line maximum at 130%. Confirm the chevron stays visible. Repeat with **Art** and the archived **Fictional Wide Warehouse Workshop** example. Open the picker to see each full name and verify Archived remains visible on the closed selector.
+2. With Household selected, use 3, 6, and 12 completed months. Check that each visible tick is centered below its bar, letters stay separated, and December 2025 and December 2026 are distinguishable at 12 months. Repeat in Light and Dark at normal and 130% text.
+3. Use **Chart values** to inspect December 2025, June 2026, and December 2026. Confirm the full month and year, the outlined current-month bar, and the dashed typical reference. Search for a month and select it while the keyboard is open. Swipe vertically through the chart and open an inspected month's Transactions. Back should restore the inspected month.
+4. Select **Fictional new pantry** and the archived Warehouse example to check two completed months and current-only history respectively. Select **Art** for an eligible zero-spending series. Check Cash flow marker shapes and Dashboard Total Balance for centered, readable ticks.
 
 ## What changed
 
@@ -24,8 +61,8 @@ independent implementation review and physical owner retesting.
 
 ## Samsung owner retest
 
-Use the connected Samsung with **CashContour Dev** at
-`http://127.0.0.1:8095` and the fictional E3 review account. The figures
+Use the connected Samsung with **CashContour Dev** and the fictional E3
+review account. The figures
 below were checked with the December 2026 fixture in Europe/Chisinau.
 
 | Six completed months through November 2026 | Expected result |
@@ -92,13 +129,56 @@ selector, preserves a dashed zero reference and shares inset bar centers
 across display and hit testing. The screen-reader event
 was reviewed in source. Physical screen-reader verification remains open.
 
+### Correction candidate checks
+
+- 359 web and server tests and 128 native tests passed. New coverage checks
+  measured tick widths, gaps and clipping bounds, bar and touch alignment,
+  every selectable point in the 13-point chart, and localized year context
+  for short and long ranges. Cash flow tests cover the link between visible
+  ticks and completed markers while preserving isolated, incomplete, and
+  selected markers.
+- The guarded Phase E and Phase D PostgreSQL suites passed on a separate
+  disposable upgrade-stage database, including verified TLS, untrusted CA
+  rejection and hostname mismatch. The fictional owner database passed its
+  guarded fresh migration and was reseeded after a host restart.
+- Root and native lint and typechecks, the production-format web build, and
+  Android and iOS JavaScript exports passed.
+- General review and the test auditor completed their re-reviews. Mobile UX
+  identified bottom currency-tick clearance, calendar consistency with the
+  full inspection label, and excessive year captions in long Dashboard
+  histories. The fixes were re-reviewed in source. The test auditor's
+  localized long-range case is covered.
+- Samsung developer evidence includes paired baseline and corrected captures,
+  plus 3-, 6-, and 12-month charts in Dark at 100% and Light at 130%.
+  The Household outline measured about 48 dp at normal text and 64 dp
+  at 130%. In Dark at 320 dp and 130%, the 12-month chart shows separated
+  and centered ticks across December 2025 and December 2026. All 13 full
+  month-and-year options were visible while scrolling Chart values. December
+  2025, June 2026, and December 2026 were inspected by selecting search results
+  with the keyboard open. The short, long, and archived wide category names
+  were exercised, including the zero-spending, limited, and current-only
+  charts. Dashboard Total Balance and cumulative daily labels rendered
+  without collisions or clipping. Samsung taps in Cash flow selected December
+  2025, June, September, and December 2026. Completed markers align with
+  displayed ticks, with the original selected and incomplete marker styling.
+  Mobile UX reviewed the rendered evidence and observed that the first Cash
+  flow spending diamond can touch the €1k vertical-scale label on this fixture.
+  That existing marker spacing remains open. The corrected candidate still
+  awaits the focused physical owner retest.
+
+### E3-V01 · Private browser sign-in
+
 The fixture's pinned database trust chain was verified for localhost and
 127.0.0.1 and is valid through **January 11, 2027 at 18:40 UTC**. The private
-tailnet endpoint and CashContour Dev are available. The previously approved
-separate web OAuth client configuration was unavailable. Developer web
-comparisons used an expiring session scoped to this fictional fixture.
-Interactive private web sign-in still requires the separate approved client
-configuration.
+tailnet endpoint and CashContour Dev support the focused Samsung retest.
+Developer web comparisons for the original candidate used an expiring session
+scoped to this fictional fixture. Interactive browser sign-in still requires
+the previously approved development Google **Web application** OAuth client
+JSON with its original client ID and secret, the private redirect
+`https://goneaway.tail636dae.ts.net/api/auth/callback/google`, and the approved
+test account authorized on that OAuth consent screen. Supply the JSON through
+an approved local credential location and share only its path. Restore and
+verify the interactive browser flow before final Phase E integration review.
 
 ## Verification boundaries
 

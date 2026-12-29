@@ -7,7 +7,7 @@ const { trackHeader, visibleHeader } = require("../src/components/scroll-directi
 const { amountWithInspectionBreaks, intactAmountWidth, isNumericDisplay, needsAmountInspection, stackFinancialRow } = require("../src/components/amount-layout.ts");
 const { segmentsStack, selectorPairWidths } = require("../src/components/control-layout.ts");
 const { addDiameter, addTop, drawerEdgeHitSlop, fittedNotch, settleDrawer } = require("../src/components/shell-geometry.ts");
-const { chartAxis, chartIndexAt, chartLabelIndices, showLineMarker } = require("../src/components/chart-geometry.ts");
+const { chartAxis, chartIndexAt, chartTicks, showLineMarker } = require("../src/components/chart-geometry.ts");
 const { accountCalendar } = require("../src/finance/calendar-context.ts");
 const { createPreferencePersistence } = require("../src/theme/preference-persistence.ts");
 const { currentMonth, records } = require("../src/design-preview/fixtures.ts");
@@ -143,8 +143,7 @@ test("charts handle flat, empty, zero-crossing, and sparse series without losing
   assert.ok(chartAxis([-900, -850]).high < 0);
   assert.ok(chartAxis([850, 900], true).ticks.includes(0));
   assert.ok(chartAxis([-900, -850], true).ticks.includes(0));
-  assert.deepEqual(chartLabelIndices(1, 200, 80), [0]);
-  assert.deepEqual(chartLabelIndices(24, 240, 80), [0, 8, 15, 23]);
+  assert.deepEqual(chartTicks([100], [80], 200).map(({ index }) => index), [0]);
   assert.deepEqual([chartIndexAt(-5, 50, 250, 13), chartIndexAt(150, 50, 250, 13), chartIndexAt(500, 50, 250, 13)], [0, 6, 12]);
 });
 

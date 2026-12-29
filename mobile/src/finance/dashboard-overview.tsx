@@ -2,7 +2,7 @@ import { memo, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, View, type TextInput } from "react-native";
 import type { DashboardBalanceData, DashboardMonthData } from "@/auth/account-api";
 import { balanceRanges, type BalanceRange } from "@/auth/dashboard-contract";
-import { chartMonth, InspectChart } from "@/components/financial-chart";
+import { InspectChart } from "@/components/financial-chart";
 import { FormScrollView } from "@/components/form-scroll";
 import {
   Action, Card, Columns, Copy, Field, Metric, Segments, SelectionSheet, usePicker,
@@ -89,7 +89,7 @@ export function BalanceRangeControl({ range, setRange, currentMonth, stacked }: 
 export const TotalBalanceContents = memo(function TotalBalanceContents({ data }: { data: DashboardBalanceData }) {
   const { currency, summary, period } = data;
   const points = useMemo(() => (summary?.points ?? []).map(({ month, amount }) => ({
-    label: formatPeriod(month), tickLabel: chartMonth(month), values: [Number(amount)], detail: formatMoney(amount, currency),
+    label: formatPeriod(month), month, values: [Number(amount)], detail: formatMoney(amount, currency),
   })), [currency, summary]);
 
   if (!summary || !period) {

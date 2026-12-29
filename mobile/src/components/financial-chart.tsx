@@ -1,23 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture, useTapGesture, useExclusiveGestures } from "react-native-gesture-handler";
 import Svg, { G, Circle, Line, Path, Rect, Text } from "react-native-svg";
 
 import { Action, Amount, Card, Copy, MoneyRow, Picker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
-import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartLabelIndices, chartPointBounds, showLineMarker } from "./chart-geometry";
+import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartMonthLabels,
+  chartPointBounds, chartPointX, chartTicks, showCashFlowTickMarker, showLineMarker } from "./chart-geometry";
 
 export type FinancialChartPoint = {
   label: string;
   tickLabel?: string;
+  month?: string;
   values: readonly (number | null)[];
   detail: string;
   exact?: readonly { label: string; value: string; tone?: "success" | "destructive" | "foreground" }[];
   incomplete?: boolean;
 };
-
-const monthAxis = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit", timeZone: "UTC" });
-export const chartMonth = (month: string) => monthAxis.format(new Date(month + "-01T00:00:00Z"));
 
 export function InspectChart({ points, names, selectedIndex, initialIndex, onInspect, onDrill, drillLabel = "View transactions for this period",
   vertical, reference, semanticMoney, distinguishSeries, showLegend = true, currency = "USD" }: {
@@ -25,12 +24,13 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   drillLabel?: string; distinguishSeries?: boolean;
   vertical?: boolean; reference?: number; selectedIndex?: number; initialIndex?: number; showLegend?: boolean; semanticMoney?: boolean; currency?: string;
 }) {
-  const { palette } = useAppearance();
+  const { palette, fontsLoaded } = useAppearance();
   const [valuesOpen, setValuesOpen] = useState(false);
   const seriesColors = useMemo(() => semanticMoney ? [palette.success, palette.destructive] : palette.charts, [semanticMoney, palette]);
   const { fontScale, width: screen } = useWindowDimensions();
   const [picked, setPicked] = useState<number>();
   const [measured, setMeasured] = useState(0);
+  const [labelMetrics, setLabelMetrics] = useState<Record<string, { width: number; height: number }>>({});
   const index = Math.min(Math.max(0, selectedIndex ?? picked ?? initialIndex ?? points.length - 1), points.length - 1);
   const selected = points[index];
   const handledIndex = useRef(index);
@@ -38,6 +38,15 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   const labelSize = 10 * Math.min(fontScale, 1.5);
   const width = measured || Math.max(130, screen - 64);
   const bottom = names.length === 1 && !vertical ? 102 : 132;
+  const calendar = useMemo(() => {
+    const months = points.map(({ month }) => month ?? "");
+    return months.length && months.every(Boolean) ? chartMonthLabels(months) : undefined;
+  }, [points]);
+  const tickLabels = calendar?.labels ?? points.map((point) => point.tickLabel ?? point.label);
+  const metricKey = (label: string) => `${fontScale}/${fontsLoaded}/${label}`;
+  const metrics = tickLabels.map((label) => labelMetrics[metricKey(label)]);
+  const tickWidths = metrics.map((metric) => metric?.width ?? 0);
+  const endLabelInset = Math.min(width / 6, (tickWidths[tickWidths.length - 1] ?? 0) / 2 + 2);
   const geometry = useMemo(() => {
     const values = points.flatMap((point) => point.values.filter((value): value is number => value !== null));
     if (reference !== undefined) values.push(reference);
@@ -59,16 +68,15 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       return scaled.format(tick / divisor) + suffix;
     });
     const left = Math.min(width * 0.43, Math.max(...labels.map((label) => label.length)) * labelSize * 0.64 + 9);
-    const right = Math.max(left + 25, width - 18);
+    const right = Math.max(left + 25, width - Math.max(18, endLabelInset));
     const { pointLeft, pointRight, barWidth } = chartPointBounds(left, right, points.length, !!vertical);
     const top = 10;
     const scale = (y: number) => bottom - (y - axis.low) / (axis.high - axis.low) * (bottom - top);
-    const dx = (i: number) => points.length === 1 ? (left + right) / 2 : pointLeft + i / (points.length - 1) * (pointRight - pointLeft);
+    const dx = (i: number) => chartPointX(i, pointLeft, pointRight, points.length);
     const ticks = axis.ticks.map((tick, i) => ({ tick, label: labels[i - 1] === labels[i] ? "" : labels[i], y: scale(tick) }));
-    const labelsAt = chartLabelIndices(points.length, pointRight - pointLeft, 57 * Math.min(fontScale, 1.5));
     const series = names.map((_, seriesIndex) => {
       const paths = { complete: "", incomplete: "" };
-      const markers: { index: number; x: number; y: number; hollow: boolean }[] = [];
+      const markers: { index: number; x: number; y: number; hollow: boolean; keep: boolean }[] = [];
       points.forEach((point, i) => {
         const value = point.values[seriesIndex];
         if (value == null || !Number.isFinite(value)) return;
@@ -80,15 +88,19 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
           const key = point.incomplete || points[i + 1]?.incomplete ? "incomplete" : "complete";
           paths[key] += `M${x.toFixed(2)},${y.toFixed(2)}L${dx(i + 1).toFixed(2)},${scale(next).toFixed(2)}`;
         }
-        if (showLineMarker(false, point.incomplete ?? false, previous, next) || (distinguishSeries && labelsAt.includes(i))) {
-          markers.push({ index: i, x, y, hollow: !!point.incomplete });
+        const keep = showLineMarker(false, point.incomplete ?? false, previous, next);
+        if (keep || distinguishSeries) {
+          markers.push({ index: i, x, y, hollow: !!point.incomplete, keep });
         }
       });
       return { paths, markers };
     });
-    return { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, labelsAt, series };
-  }, [bottom, currency, distinguishSeries, fontScale, labelSize, names, points, reference, semanticMoney, vertical, width]);
-  const { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, labelsAt, series } = geometry;
+    return { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, series };
+  }, [bottom, currency, distinguishSeries, endLabelInset, labelSize, names, points, reference, semanticMoney, vertical, width]);
+  const { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, series } = geometry;
+  const axisLabels = metrics.every(Boolean) ? chartTicks(points.map((_, i) => dx(i)), tickWidths, width) : [];
+  const labeledPoints = new Set(axisLabels.map((label) => label.index));
+  const axisHeight = Math.max(18, ...metrics.map((metric) => metric?.height ?? 0));
   function choose(i: number) {
     if (i === handledIndex.current) return;
     handledIndex.current = i;
@@ -121,7 +133,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
     <GestureDetector gesture={gesture}>
       <View collapsable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}>
-        <Svg width={width} height={bottom + labelSize + 14} pointerEvents="none">
+        <Svg width={width} height={bottom + Math.ceil(labelSize * 0.6) + 2} pointerEvents="none">
           {ticks.filter(({ tick }) => tick !== reference).map(({ tick, label, y }) => <Line key={label + tick} x1={left} x2={width - 1} y1={y} y2={y}
             stroke={tick === 0 ? palette.mutedForeground : palette.border} strokeWidth={tick === 0 ? 1.4 : 0.7} />)}
           {ticks.map(({ tick, label, y }) => <Text key={tick} x={left - 5} y={y + labelSize * 0.33}
@@ -152,7 +164,8 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
               const style = { series: i, color: seriesColors[i], surface: palette.surface };
               const value = selected.values[i];
               return <G key={i}>
-                {series[i]?.markers.filter((point) => point.index !== index).map(({ index: month, x, y, hollow }) =>
+                {series[i]?.markers.filter((point) => showCashFlowTickMarker(point.index, index, point.keep, labeledPoints))
+                  .map(({ index: month, x, y, hollow }) =>
                   <CashFlowMarker key={month} x={x} y={y} incomplete={hollow} {...style} />)}
                 {value != null && Number.isFinite(value) && <CashFlowMarker x={activeX} y={scale(value)}
                   selected incomplete={selected.incomplete} {...style} />}
@@ -164,13 +177,31 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
                 fill={selected.incomplete ? palette.surface : color} stroke={palette.foreground} strokeWidth={1.4} />;
             })}
           </>}
-          {labelsAt.map((i, order) => <Text key={i} x={!vertical && order === labelsAt.length - 1 && order !== 0 ? width - 2 : dx(i)}
-            y={bottom + labelSize + 5} textAnchor={order === 0 && labelsAt.length > 1 ? "start" :
-              order === labelsAt.length - 1 && order !== 0 ? "end" : "middle"}
-            fill={palette.mutedForeground} fontSize={labelSize}>{points[i].tickLabel ?? points[i].label}</Text>)}
         </Svg>
+        <View pointerEvents="none" style={{ height: axisHeight, direction: "ltr" }}>
+          {axisLabels.map(({ index: tickIndex, left: tickLeft, width: tickWidth }) => <Copy key={tickIndex}
+            variant="small" tone="mutedForeground" numberOfLines={1}
+            style={[styles.tick, { position: "absolute", left: tickLeft, width: tickWidth, textAlign: "center" }]}>
+            {tickLabels[tickIndex]}
+          </Copy>)}
+        </View>
+        <View pointerEvents="none" style={styles.labelProbe}>
+          <View style={styles.labelProbeContent}>{[...new Set(tickLabels)].map((label) => {
+            const key = metricKey(label);
+            if (labelMetrics[key]) return null;
+            return <Copy key={key} variant="small" numberOfLines={1} style={styles.tick} onTextLayout={({ nativeEvent }) => {
+              const line = nativeEvent.lines[0];
+              if (!line?.width) return;
+              const metric = { width: Math.ceil(line.width) + 4, height: Math.ceil(line.height) + 2 };
+              setLabelMetrics((previous) => previous[key] ? previous : { ...previous, [key]: metric });
+            }}>{label}</Copy>;
+          })}</View>
+        </View>
       </View>
     </GestureDetector>
+    {calendar && calendar.yearLabels.length > 0 && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.years}>
+      {calendar.yearLabels.map((label) => <Copy key={label} variant="small" tone="mutedForeground">{label}</Copy>)}
+    </View>}
     {!selected.exact && names.length === 1 && !onDrill ? <MoneyRow
       title={selected.label} accessibilityHint="Inspect chart values" amount={selected.detail} onPress={inspect} /> : <Card inset>
       <Action kind="selector" label={selected.label + (selected.incomplete ? " · Incomplete" : "")}
@@ -186,6 +217,13 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       selected={String(index)} choose={(value) => choose(Number(value))} close={() => setValuesOpen(false)} />}
   </>;
 }
+
+const styles = StyleSheet.create({
+  tick: { includeFontPadding: false },
+  labelProbe: { position: "absolute", width: 0, height: 0, opacity: 0, overflow: "hidden" },
+  labelProbeContent: { position: "absolute", top: 0, left: 0, width: 4096 },
+  years: { direction: "ltr", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 16, rowGap: 4 },
+});
 
 function CashFlowMarker({ x, y, series, color, surface, selected = false, incomplete = false }: {
   x: number; y: number; series: typeof cashFlowMarkerOrder[number]; color: string; surface: string; selected?: boolean; incomplete?: boolean;

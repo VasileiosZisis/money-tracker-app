@@ -5,7 +5,7 @@ import { AccessibilityInfo, Linking, RefreshControl, ScrollView, StyleSheet, Vie
 
 import type { InsightsData } from "@/auth/account-api";
 import { useConfiguredAccountGate } from "@/auth/account-gate";
-import { chartMonth, InspectChart } from "@/components/financial-chart";
+import { InspectChart } from "@/components/financial-chart";
 import { Action, Card, Content, Copy, Feedback, Metric, Segments } from "@/components/native-ui";
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { useFinance } from "@/finance/finance-context";
@@ -37,7 +37,7 @@ function MonthlyResult({ data, remembered, remember }: { data: InsightsData; rem
   const { currency, history, monthlyResult } = data;
   const { months, hasLimitedHistory, positiveMonthCount, negativeMonthCount, breakEvenMonthCount } = monthlyResult;
   const { points, typical, gap } = useMemo(() => cashFlowPresentation(data), [data]);
-  const chart = useMemo(() => points.map((point, index) => ({ ...point, tickLabel: chartMonth(months[index].month) })), [months, points]);
+  const chart = useMemo(() => points.map((point, index) => ({ ...point, month: months[index].month })), [months, points]);
   const inspected = inspectedCashFlowMonth(months, remembered);
   const index = inspected ? months.indexOf(inspected) : -1;
   const count = history.completedMonthCount;

@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { percentWidth } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
 
-export { chartMonth, InspectChart } from "@/components/financial-chart";
+export { InspectChart } from "@/components/financial-chart";
 export { RangeGraphic } from "@/components/range-graphic";
 
 export function DivergingBar({ position, increase }: { position: number; increase: boolean }) {

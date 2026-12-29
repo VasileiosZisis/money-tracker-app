@@ -3,7 +3,8 @@ const { test } = require("node:test");
 const { QueryClient, QueryObserver } = require("@tanstack/react-query");
 const { cashFlowPeriods, cashFlowPresentation, cashFlowQuery, cashFlowTransactionFilters, defaultCashFlowPeriod,
   inspectedCashFlowMonth, matchCashFlowResponse } = require("../src/finance/insights-cash-flow.ts");
-const { cashFlowMarkerOrder, cashFlowMarkerStyle, chartIndexAt, chartLabelIndices } = require("../src/components/chart-geometry.ts");
+const { cashFlowMarkerOrder, cashFlowMarkerStyle, chartIndexAt, chartPointX, chartTicks, showCashFlowTickMarker, showLineMarker } =
+  require("../src/components/chart-geometry.ts");
 
 const clock = { currency: "USD", localDate: "2026-12-31", currentMonth: "2026-12", timeZone: "Europe/Chisinau" };
 const point = (month, totalIncome, totalExpenses, result, isCurrentMonth = false) =>
@@ -68,9 +69,11 @@ test("Cash flow inspection uses exact server amounts and preserves signed, zero 
 test("a dense thirteen-point plot reduces labels while every month remains separately selectable", () => {
   const left = 60;
   const right = 260;
-  assert.ok(chartLabelIndices(13, right - left, 73).length < 13);
+  const centers = Array.from({ length: 13 }, (_, i) => chartPointX(i, left, right, 13));
+  const ticks = chartTicks(centers, Array(13).fill(28), 300);
+  assert.deepEqual(ticks.map(({ index }) => index), [0, 2, 4, 6, 8, 10, 12]);
   for (let i = 0; i < 13; i++) {
-    assert.equal(chartIndexAt(left + (right - left) * i / 12, left, right, 13), i);
+    assert.equal(chartIndexAt(centers[i], left, right, 13), i);
   }
 });
 
@@ -87,6 +90,20 @@ test("cash flow markers fill completed points, hollow incomplete points, and pre
       assert.ok(diamond.radius / Math.SQRT2 > circle.radius + circle.strokeWidth / 2);
     }
   }
+});
+
+test("ordinary Cash flow markers follow the visible ticks while isolated, incomplete, and selected points keep their own markers", () => {
+  const labeled = new Set([0, 2, 4, 6]);
+  const selected = 2;
+  const ordinary = showLineMarker(false, false, 40, 60);
+  const isolated = showLineMarker(false, false, null, null);
+  const incomplete = showLineMarker(false, true, 40, 60);
+  assert.equal(showCashFlowTickMarker(0, selected, ordinary, labeled), true);
+  assert.equal(showCashFlowTickMarker(1, selected, ordinary, labeled), false);
+  assert.equal(showCashFlowTickMarker(3, selected, isolated, labeled), true);
+  assert.equal(showCashFlowTickMarker(5, selected, incomplete, labeled), true);
+  // The selected marker is drawn by the inspection path, without a duplicate at its tick.
+  assert.equal(showCashFlowTickMarker(2, selected, isolated, labeled), false);
 });
 
 test("Cash flow rejects an unexpected selection or account clock and partitions account-local query keys", (t) => {

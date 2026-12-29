@@ -35,7 +35,9 @@ BEGIN
     ('household', 'Fictional household and community maintenance', 'EXPENSE', false, 12),
     ('transit', 'Fictional archive transit', 'EXPENSE', true, 12),
     ('pantry', 'Fictional new pantry', 'EXPENSE', false, 2),
-    ('unused', 'Fictional unused recreation', 'EXPENSE', false, 12)
+    ('unused', 'Fictional unused recreation', 'EXPENSE', false, 12),
+    ('short', 'Art', 'EXPENSE', false, 12),
+    ('wide', 'Fictional Wide Warehouse Workshop WWWWWWWWWWWWWWW', 'EXPENSE', true, 0)
   ) AS categories(slug, name, kind, archived, age)
   ON CONFLICT ("id") DO NOTHING;
 

@@ -5,7 +5,7 @@ import { Action, Bar, Card, Content, Copy, Feedback, Metric, MoneyRow, Segments,
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { formatMoney, formatPeriod } from "@/finance/format";
 import { useAppearance } from "@/theme/appearance";
-import { chartMonth, DivergingBar, InspectChart, RangeGraphic } from "./charts";
+import { DivergingBar, InspectChart, RangeGraphic } from "./charts";
 import { usePreview } from "./context";
 import { cashFlow, completedMonths, currentMonth, months, statistics, trend } from "./fixtures";
 import { hasPreviewData, ScreenState, useClassification } from "./preview-ui";
@@ -96,7 +96,7 @@ export function Insights() {
   const remember = (key: string, value: number) => setInspected((state) => ({ ...state, [key]: value }));
   const chartData = indices.map((idx) => {
     const [income, expenses, result] = cashFlow[idx];
-    return { label: formatPeriod(months[idx]), tickLabel: chartMonth(months[idx]), values: [Number(income), Number(expenses)],
+    return { label: formatPeriod(months[idx]), month: months[idx], values: [Number(income), Number(expenses)],
       exact: [{ label: "Income", value: usd(income) }, { label: "Expenses", value: usd(expenses) }, { label: "Result", value: usd(result) }],
       detail: `Income ${usd(income)} · Expenses ${usd(expenses)} · Result ${usd(result)}`, incomplete: months[idx] === currentMonth };
   });
@@ -104,7 +104,7 @@ export function Insights() {
     const categoryAmount = usd(trendSeries.values[idx]);
     const expenses = usd(cashFlow[idx][1]);
     const net = usd(cashFlow[idx][2]);
-    return { label: formatPeriod(months[idx]), tickLabel: chartMonth(months[idx]), values: [Number(trendSeries.values[idx])],
+    return { label: formatPeriod(months[idx]), month: months[idx], values: [Number(trendSeries.values[idx])],
       exact: [{ label: "Category", value: categoryAmount }, { label: "Total expenses", value: expenses }, { label: "Net", value: net }],
       detail: `Category ${categoryAmount} · Total expenses ${expenses} · Net ${net}`, incomplete: months[idx] === currentMonth };
   }) : [];

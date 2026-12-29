@@ -82,17 +82,18 @@ export function Card({ title, children, inset, trailing, compact, stackHeader }:
   </View>;
 }
 
-export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign, integrated }: {
+export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign, integrated, compactValue }: {
   label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow" | "navigation"; disabled?: boolean;
   selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string;
   icon?: IconName; fieldLabel?: string; labelAlign?: "left" | "center"; integrated?: boolean;
+  compactValue?: { status?: string };
 }) {
   const { palette } = useAppearance();
   const focus = use(FocusScope);
   const target = useRef<NativeView>(null);
   const { fontScale, width } = useWindowDimensions();
   const selector = kind === "selector";
-  const compactSelector = selector && !fieldLabel && !integrated;
+  const compactSelector = selector && (!fieldLabel || !!compactValue) && !integrated;
   const row = selector || kind === "sheetRow" || kind === "navigation";
   const stacked = !!fieldLabel && (fontScale > 1.25 || width < 360);
   const understated = kind === "text" || kind === "icon" || kind === "sheetRow" || integrated;
@@ -103,26 +104,34 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
     borderWidth: understated ? 0 : selector ? 1 : StyleSheet.hairlineWidth,
     backgroundColor: kind === "primary" ? palette.primary : selected ? palette.accent : selector && !integrated ? palette.surface : undefined,
   };
+  const spokenValue = compactValue?.status ? `${label}, ${compactValue.status}` : label;
   const content = <>
     {icon && <NativeIcon name={icon} color={palette[tone]} size={kind === "icon" ? 22 : 17} />}
-    {fieldLabel && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
-    {kind !== "icon" && <Copy variant="label" tone={tone}
+    {fieldLabel && !compactValue && <Copy variant="small" tone="mutedForeground" style={stacked ? { width: "100%" } : { flex: 1 }}>{fieldLabel}</Copy>}
+    {compactValue ? <View style={styles.selectorValue}>
+      <Copy variant="label" tone={tone} numberOfLines={fontScale > 1.25 ? 2 : 1} ellipsizeMode="tail">{label}</Copy>
+      {compactValue.status && <Copy variant="small" tone="mutedForeground">{compactValue.status}</Copy>}
+    </View> : kind !== "icon" && <Copy variant="label" tone={tone}
       style={[{ textAlign: labelAlign ?? (row ? "left" : "center"), flex: row && !compactSelector ? 1 : undefined, flexShrink: 1, minWidth: 0 },
         compactSelector && styles.compactSelectorLabel]}>{label}</Copy>}
     {(selector || kind === "navigation") && <View style={styles.selectorIndicator}>
       <NativeIcon name={selector ? "select" : "chevron"} color={palette.mutedForeground} size={16} />
     </View>}
   </>;
-  return <Pressable ref={(view) => {
+  const action = <Pressable ref={(view) => {
     target.current = view;
     controlRef?.(view);
-  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, label].join(", ") : label)} accessibilityState={{ disabled, selected }} disabled={disabled}
+  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, spokenValue].join(", ") : spokenValue)} accessibilityState={{ disabled, selected }} disabled={disabled}
     onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [
       compactSelector ? styles.compactSelectorTarget : [styles.action, surface, row && styles.selector, stacked && { flexWrap: "wrap" }],
       { opacity: disabled ? 0.46 : pressed ? 0.72 : 1, alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined },
     ]}>
     {compactSelector ? <View style={[styles.selector, styles.compactSelectorSurface, surface]}>{content}</View> : content}
   </Pressable>;
+  return compactValue && fieldLabel ? <View>
+    <Copy variant="small" tone="mutedForeground" importantForAccessibility="no" accessible={false}>{fieldLabel}</Copy>
+    {action}
+  </View> : action;
 }
 
 type Selector = Pick<Parameters<typeof Action>[0], "label" | "onPress" | "disabled">;
@@ -553,6 +562,7 @@ export const styles = StyleSheet.create({
   compactSelectorTarget: { minWidth: 48, minHeight: 48, justifyContent: "center" },
   compactSelectorSurface: { flexDirection: "row", alignItems: "center", borderRadius: tokens.radius.control, paddingVertical: 6 },
   compactSelectorLabel: { flexGrow: 1, includeFontPadding: false, textAlignVertical: "center" },
+  selectorValue: { flex: 1, minWidth: 0 },
   selectorIndicator: { width: 16, flexShrink: 0, alignSelf: "center" },
   labelProbe: { position: "absolute", width: 0, height: 0, opacity: 0, overflow: "hidden" },
   labelProbeContent: { position: "absolute", top: 0, left: 0, width: 4096 },

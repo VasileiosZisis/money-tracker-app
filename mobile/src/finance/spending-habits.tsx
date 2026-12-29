@@ -3,7 +3,7 @@ import { useMemo, useState, type ComponentRef } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 
 import type { InsightsData } from "@/auth/account-api";
-import { chartMonth, InspectChart } from "@/components/financial-chart";
+import { InspectChart } from "@/components/financial-chart";
 import { Action, Card, Columns, Copy, Feedback, Metric, MoneyRow, percentWidth, usePicker } from "@/components/native-ui";
 import { RangeGraphic } from "@/components/range-graphic";
 import { useFinance } from "./finance-context";
@@ -79,7 +79,7 @@ function TrendDetails({ trend, currency, remembered, remember, drill, expanded, 
 }) {
   const { months, typicalSpending, currentMonthSpending, differenceFromTypical, completedMonthCount } = trend;
   const comparison = categoryComparison(differenceFromTypical, currency);
-  const points = useMemo(() => months.map((month) => ({ ...categoryTrendPoint(month, currency), tickLabel: chartMonth(month.month) })), [months, currency]);
+  const points = useMemo(() => months.map((month) => ({ ...categoryTrendPoint(month, currency), month: month.month })), [months, currency]);
   const selected = inspectedCashFlowMonth(months, remembered);
   return <>
     <Metric label="Typical completed-month spending" value={typicalSpending === null ? "Unavailable" : formatInsightMoney(typicalSpending, currency)}
@@ -138,7 +138,8 @@ export function SpendingHabits({ data, categoryId, choose, followComposition, on
           <Action label="Manage expense categories" kind="navigation"
             onPress={() => router.push({ pathname: "/manage-categories", params: { type: "EXPENSE" } })} />
         </> : <Action kind="selector" fieldLabel="Expense category" controlRef={trendControl}
-          label={category ? category.name + (category.isArchived ? " · Archived" : "") : "Select an expense category"}
+          compactValue={{ status: category?.isArchived ? "Archived" : undefined }}
+          label={category?.name ?? "Select an expense category"}
           onPress={() => picker.open({ title: "Expense category", selected: categoryId, choose,
             options: categories.map(({ id, name, isArchived }) => ({ id, label: name, detail: isArchived ? "Archived" : undefined })) })} />}
         {categoryId && trendPending && <Feedback text="Loading category trend…" busy />}

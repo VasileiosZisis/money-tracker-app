@@ -5,7 +5,7 @@ const { cashFlowQuery, inspectedCashFlowMonth, matchCashFlowResponse, sameInsigh
   require("../src/finance/insights-cash-flow.ts");
 const { categoryComparison, categoryTrendFilters, categoryTrendPoint, consistencyGeometry, formatInsightMoney, formatInsightNet } =
   require("../src/finance/insights-spending.ts");
-const { chartPointBounds, chartIndexAt } = require("../src/components/chart-geometry.ts");
+const { chartPointBounds, chartIndexAt, chartPointX, chartTicks, chartMonthLabels } = require("../src/components/chart-geometry.ts");
 
 const clock = { currency: "USD", localDate: "2026-12-28", currentMonth: "2026-12", timeZone: "Europe/Chisinau" };
 
@@ -44,10 +44,56 @@ test("category bars stay clear of both axes and every dense month remains touch-
   assert.ok(pointLeft - barWidth / 2 >= left + 1);
   assert.ok(pointRight + barWidth / 2 <= right - 1);
   for (let index = 0; index < count; index++) {
-    const center = pointLeft + index * (pointRight - pointLeft) / (count - 1);
+    const center = chartPointX(index, pointLeft, pointRight, count);
     assert.equal(chartIndexAt(center, pointLeft, pointRight, count), index);
   }
   assert.deepEqual(chartPointBounds(left, right, count, false), { pointLeft: left, pointRight: right, barWidth: 0 });
+});
+
+test("monthly ticks use measured widths and retain the same center as the bar and hit area", () => {
+  for (const viewport of [239, 281, 327]) {
+    for (const count of [1, 3, 4, 7, 13]) {
+      const { pointLeft, pointRight } = chartPointBounds(52, viewport - 25, count, true);
+      const centers = Array.from({ length: count }, (_, i) => chartPointX(i, pointLeft, pointRight, count));
+      for (const fontScale of [1, 1.3, 2]) {
+        const widths = centers.map((_, i) => (i % 3 === 0 ? 32 : 24) * fontScale);
+        const ticks = chartTicks(centers, widths, viewport);
+        ticks.forEach((tick, i) => {
+          const center = tick.left + tick.width / 2;
+          assert.ok(Math.abs(center - centers[tick.index]) < 0.00001);
+          assert.ok(tick.left >= 0 && tick.right <= viewport);
+          if (i) assert.ok(tick.left >= ticks[i - 1].right + 4);
+          assert.equal(chartIndexAt(center, pointLeft, pointRight, count), tick.index);
+        });
+        centers.forEach((center, i) => assert.equal(chartIndexAt(center, pointLeft, pointRight, count), i));
+        if (count === 4 && fontScale === 1) assert.equal(ticks.length, count);
+        if (count === 13) assert.ok(ticks.length > 1 && ticks.length < count);
+        if (count === 1) assert.equal(ticks.length, 1);
+      }
+    }
+  }
+});
+
+test("tick selection uses unequal measured widths and avoids clipped edges", () => {
+  const centers = [10, 25, 50, 75, 96];
+  assert.deepEqual(chartTicks(centers, [24, 16, 40, 16, 12], 100).map(({ index }) => index), [1, 3]);
+  assert.deepEqual(chartTicks(centers, [12, 12, 12, 12, 6], 100).map(({ index }) => index), [0, 2, 3, 4]);
+  assert.deepEqual(chartTicks([25, 75], [40, 40], 100).map(({ index }) => index), [0, 1]);
+});
+
+test("month ticks omit the year and year captions disambiguate both sides of December", () => {
+  assert.deepEqual(chartMonthLabels(["2025-12", "2026-01", "2026-02"], "en-US"), {
+    labels: ["Dec", "Jan", "Feb"], yearLabels: ["2025 · Dec", "2026 · Jan–Feb"],
+  });
+  assert.deepEqual(chartMonthLabels(["2026-12"], "en-US"), { labels: ["Dec"], yearLabels: ["2026"] });
+  assert.deepEqual(chartMonthLabels(["2025-12", "2026-12"], "en-US").yearLabels, ["2025 · Dec", "2026 · Dec"]);
+  assert.deepEqual(chartMonthLabels(["2025-12", "2026-01"], "th-TH").yearLabels, ["พ.ศ. 2568 · ธ.ค.", "พ.ศ. 2569 · ม.ค."]);
+  assert.deepEqual(chartMonthLabels(["2023-12", "2024-12", "2025-12"], "en-US"), {
+    labels: ["Dec 23", "Dec 24", "Dec 25"], yearLabels: [],
+  });
+  assert.deepEqual(chartMonthLabels(["2023-12", "2024-12", "2025-12"], "th-TH"), {
+    labels: ["ธ.ค. 66", "ธ.ค. 67", "ธ.ค. 68"], yearLabels: [],
+  });
 });
 
 test("trend inspection and drill preserve zeros, incomplete flags, signed results and exact category filters", () => {

@@ -5,7 +5,7 @@ import { Action, Bar, Card, Columns, Content, Copy, Feedback, Metric, MoneyRow, 
 import { useWorkspaceScroll } from "@/components/workspace-shell";
 import { formatLocalDate, formatMoney, formatPeriod } from "@/finance/format";
 import { useAppearance } from "@/theme/appearance";
-import { chartMonth, InspectChart } from "./charts";
+import { InspectChart } from "./charts";
 import { usePreview } from "./context";
 import { balanceChanges, cashFlow, completedMonths, currentMonth, endingBalances, forecast, fullYearChanges, fullYearLedger, months, openingBalance, overRealized, spendBars } from "./fixtures";
 import { fixturePlanStatus, previewLocalDate } from "./preview-model";
@@ -63,7 +63,7 @@ export function Dashboard() {
       fullYearLedger[year].monthly.map((value, i) => ({ id: year + "-" + String(i + 1).padStart(2, "0"), value }))) :
     balanceMonths.map((id) => ({ id, value: endingBalances[completedMonths.indexOf(id)] }));
   const balancePoints = balanceSeries.map(({ id, value }) => {
-    return { label: monthLabel(id), tickLabel: chartMonth(id), values: [Number(value)], detail: usd(value) };
+    return { label: monthLabel(id), month: id, values: [Number(value)], detail: usd(value) };
   });
   const point = cashFlow[months.indexOf(month)];
   const realization = scene === "Over 100%" ? overRealized : forecast;
