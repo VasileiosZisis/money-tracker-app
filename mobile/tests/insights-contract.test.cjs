@@ -54,3 +54,13 @@ test("Insights GET rejects numeric financial values instead of rounding or subst
   const api = createAccountApi("https://fixture.invalid", async () => Response.json({ data: wrong }));
   await assert.rejects(api.insights({}, "access", new AbortController().signal), { code: "INVALID_RESPONSE" });
 });
+
+test("Insights GET sends a historical pair only for the one-month comparison", async (t) => {
+  const fetch = t.mock.fn(async () => Response.json({ data: response }));
+  const api = createAccountApi("https://fixture.invalid", fetch);
+  for (const changeWindow of [1, 3, 6, undefined]) {
+    await api.insights({ changeWindow, changeMonth: "2026-10" }, "access", new AbortController().signal);
+    const [url] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(new URL(url).searchParams.get("changeMonth"), changeWindow === 1 ? "2026-10" : null);
+  }
+});

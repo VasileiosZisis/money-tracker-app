@@ -34,9 +34,9 @@ export function chartPointX(index: number, left: number, right: number, count: n
   return count < 2 ? (left + right) / 2 : left + index / (count - 1) * (right - left);
 }
 
-export function chartPointBounds(left: number, right: number, count: number, vertical: boolean) {
+export function chartPointBounds(left: number, right: number, count: number, vertical: boolean, markerExtent = 0) {
   const barWidth = vertical && count > 0 ? Math.min(20, (right - left) / count * 0.55) : 0;
-  const inset = barWidth > 0 ? barWidth / 2 + 1 : 0;
+  const inset = barWidth > 0 ? barWidth / 2 + 1 : markerExtent > 0 ? Math.ceil(markerExtent) + 1 : 0;
   return { pointLeft: left + inset, pointRight: right - inset, barWidth };
 }
 
@@ -95,11 +95,20 @@ export function showCashFlowTickMarker(index: number, selected: number, keep: bo
 
 // Draw the larger diamond first so an equal-valued income circle stays visible.
 export const cashFlowMarkerOrder = [1, 0] as const;
+export const lineMarkerStroke = 1.4;
+export const selectedLineMarkerRadius = 4.5;
+
+export function selectedChartMarkerExtent(distinguishSeries: boolean) {
+  if (!distinguishSeries) return selectedLineMarkerRadius + lineMarkerStroke / 2;
+  const { radius, strokeWidth } = cashFlowMarkerStyle(1, true, false, "", "");
+  // The outline of the diamond has a right-angle miter at each tip.
+  return radius + strokeWidth / Math.SQRT2;
+}
 
 export function cashFlowMarkerStyle(series: typeof cashFlowMarkerOrder[number], selected: boolean, incomplete: boolean,
   color: string, surface: string) {
   const radius = series === 1 ? (selected ? 8 : 6) : (selected ? 3.8 : 3.2);
   // A surface-colored ring separates the completed circle from the diamond
   // at an overlap, including when both series appear similar in monochrome.
-  return { radius, fill: incomplete ? surface : color, stroke: series === 0 && !incomplete ? surface : color, strokeWidth: 1.4 };
+  return { radius, fill: incomplete ? surface : color, stroke: series === 0 && !incomplete ? surface : color, strokeWidth: lineMarkerStroke };
 }

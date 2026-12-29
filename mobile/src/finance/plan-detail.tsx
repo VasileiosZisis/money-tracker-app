@@ -127,6 +127,7 @@ function MonthlyDetails({ item, currency, fetching, failed, refresh, start, save
   const target = { type: item.type, id: item.id, month: item.month, revision: item.monthRevision };
   const undo: PlanMutation = { ...target, operation: "plan.undo" };
   const skip: PlanMutation = { ...target, operation: "plan.skip" };
+  const undoChangesActuals = !!actual && item.status !== "skipped" && item.occurrence?.origin !== "LINKED";
   const outcome = item.status === "skipped" ? "This removes the skipped state. Actual transactions stay unchanged."
     : item.occurrence?.origin === "LINKED" ? "This removes monthly handling and keeps the existing transaction."
       : "This deletes the generated transaction and removes handling for this month.";
@@ -146,7 +147,7 @@ function MonthlyDetails({ item, currency, fetching, failed, refresh, start, save
       </>}
       <Action label="Undo monthly handling" kind="danger" disabled={blocked || !item.canUndo || save.disabled(undo)}
         onPress={() => confirmPlan("Undo monthly handling?", item.name + " · " + formatPeriod(item.month) + "\n\n" + outcome,
-          "Undo handling", () => void save.send(undo, "Monthly handling undone."), !!actual && item.occurrence?.origin !== "LINKED")} />
+          "Undo handling", () => void save.send(undo, "Monthly handling undone.", undoChangesActuals), undoChangesActuals)} />
     </Card>}
     {!item.occurrence && item.canHandle && <>
       <Action label={mark} kind="primary" disabled={blocked || save.disabled()} onPress={() => { if (!save.isBusy()) start("generate"); }} />

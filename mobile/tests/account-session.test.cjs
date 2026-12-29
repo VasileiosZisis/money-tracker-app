@@ -105,6 +105,28 @@ test("a setup change during a renewal replay hides finance and clears its cache"
   assert.equal(scope.cache.getQueryData(["finance", "dashboard"]), undefined);
 });
 
+test("setup loss drops the pending undo command and retains its receipt effect", async (t) => {
+  const pendingMutation = { key: expenseKey, operation: "plan.undo", payload: '{"operation":"plan.undo"}', undoChangesActuals: false };
+  const { session, api, AccountApiError } = await fixture(t, { refreshToken: tokens("a").refreshToken, pendingMutation }, { api: {
+    reconcileMutation: async () => ({ status: "recorded", id: "plan" }),
+  } });
+  await session.start();
+  const old = session.getFinancialScope();
+  api.dashboard = async () => { throw new AccountApiError("SETUP_REQUIRED", 403); };
+  api.me.mock.mockImplementation(async () => profile("EUR", null));
+  await assert.rejects(old.dashboard(), { code: "SETUP_REQUIRED" });
+  assert.equal(session.getFinancialScope(), null);
+  api.me.mock.mockImplementation(async () => profile("EUR"));
+  await session.revalidate();
+  const scope = session.getFinancialScope();
+  assert.deepEqual(scope.pendingMutation, { key: expenseKey, operation: "plan.undo", undoChangesActuals: false });
+  const key = ["finance", "insights", "fixture"];
+  scope.cache.setQueryData(key, {});
+  assert.equal((await scope.reconcileMutation(scope.pendingMutation)).status, "recorded");
+  assert.equal(scope.cache.getQueryState(key).isInvalidated, false);
+  await session.signOut();
+});
+
 test("a late financial response cannot populate the cache after a sign-out and switch", async (t) => {
   const began = deferred();
   const late = deferred();
@@ -237,24 +259,38 @@ test("Insights follows financial session reads and invalidates for actual and ca
     [{ operation: "transaction.delete", id: "expense", revision: "revision" }, true],
     [{ operation: "category.lifecycle", id: "owned", revision: "revision", archived: true }, true],
     [{ operation: "plan.generate", type: "BILL", id: "plan", month: "2026-01", revision: "rev", amount: "12.50", localDate: "2026-01-01", note: null }, true],
-    [{ operation: "plan.undo", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, true],
+    [{ operation: "plan.undo", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, true, true],
+    [{ operation: "plan.undo", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, false, false],
+    [{ operation: "plan.link", type: "BILL", id: "plan", month: "2026-01", revision: "revision",
+      transactionId: "actual", candidateRevision: "candidate" }, false],
     [{ operation: "plan.skip", type: "BILL", id: "plan", month: "2026-01", revision: "revision" }, false],
     [{ operation: "adjustment.delete", id: "adjustment", revision: "revision" }, false],
   ];
-  for (const [command, invalidated] of commands) {
+  for (const [command, invalidated, undoChangesActuals] of commands) {
     scope.cache.setQueryData(key, { currency: "EUR" });
-    assert.equal((await scope.saveMutation(command, () => expenseKey)).status, "saved");
+    assert.equal((await scope.saveMutation(command, () => expenseKey, undoChangesActuals)).status, "saved");
     assert.equal(scope.cache.getQueryState(key).isInvalidated, invalidated, command.operation);
   }
   await session.signOut();
   assert.equal(scope.cache.getQueryData(key), undefined);
 });
 
-test("Insights conservatively invalidates recorded plan recovery but leaves closed recovery fresh", async (t) => {
-  for (const status of ["recorded", "closed"]) {
-    await t.test(status, async (t) => {
+test("Insights refreshes recovered planning changes only when recorded actuals may have changed", async (t) => {
+  for (const [operation, undoChangesActuals, status, invalidated] of [
+    ["plan.skip", undefined, "recorded", false],
+    ["plan.link", undefined, "recorded", false],
+    ["plan.update", undefined, "recorded", false],
+    ["plan.delete", undefined, "recorded", false],
+    ["plan.generate", undefined, "recorded", true],
+    ["plan.undo", true, "recorded", true],
+    ["plan.undo", false, "recorded", false],
+    ["plan.undo", undefined, "recorded", true], // Pending receipt from an older client.
+    ["plan.generate", undefined, "closed", false],
+    ["plan.undo", true, "closed", false],
+  ]) {
+    await t.test(`${operation} ${String(undoChangesActuals)} ${status}`, async (t) => {
       const { session } = await fixture(t, { refreshToken: tokens("a").refreshToken,
-        pendingMutation: { key: expenseKey, operation: "plan.skip" } }, { api: {
+        pendingMutation: { key: expenseKey, operation, undoChangesActuals } }, { api: {
         reconcileMutation: async () => status === "recorded" ? { status, id: "plan" } : { status },
       } });
       await session.start();
@@ -263,7 +299,7 @@ test("Insights conservatively invalidates recorded plan recovery but leaves clos
       const { key } = cashFlowQuery("12", scope.account);
       scope.cache.setQueryData(key, { currency: "EUR" });
       assert.equal((await scope.reconcileMutation(scope.pendingMutation)).status, status);
-      assert.equal(scope.cache.getQueryState(key).isInvalidated, status === "recorded");
+      assert.equal(scope.cache.getQueryState(key).isInvalidated, invalidated);
       await session.signOut();
     });
   }
@@ -624,6 +660,25 @@ test("the SecureStore envelope contains only the credential and minimal interrup
   assert.equal(f.api.reconcileExpense.mock.calls[0].arguments[0], expenseKey);
   await f.session.signOut();
   assert.equal(credential, null);
+});
+
+test("the SecureStore envelope preserves revision-pinned undo effects across restarts", async () => {
+  const { createSessionStorage } = await import("../src/auth/session-storage.ts");
+  let credential = null;
+  const stores = {
+    readSessionMarker: async () => "signed-in",
+    writeSessionMarker: async () => {},
+    readCredential: async () => credential,
+    writeCredential: async (value) => { credential = value; },
+    deleteCredential: async () => { credential = null; },
+  };
+  const refreshToken = tokens("a").refreshToken;
+  for (const effect of [true, false, undefined]) {
+    const pendingMutation = { key: expenseKey, operation: "plan.undo", payload: '{"operation":"plan.undo"}',
+      ...(effect !== undefined ? { undoChangesActuals: effect } : {}) };
+    await createSessionStorage(stores).write(refreshToken, null, pendingMutation);
+    assert.deepEqual(await createSessionStorage(stores).read(), { refreshToken, pendingMutation });
+  }
 });
 
 test("late expense success after logout cannot refresh or update a different account", async (t) => {

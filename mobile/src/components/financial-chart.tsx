@@ -6,7 +6,8 @@ import Svg, { G, Circle, Line, Path, Rect, Text } from "react-native-svg";
 import { Action, Amount, Card, Copy, MoneyRow, Picker } from "@/components/native-ui";
 import { useAppearance } from "@/theme/appearance";
 import { cashFlowMarkerOrder, cashFlowMarkerStyle, chartAxis, chartIndexAt, chartMonthLabels,
-  chartPointBounds, chartPointX, chartTicks, showCashFlowTickMarker, showLineMarker } from "./chart-geometry";
+  chartPointBounds, chartPointX, chartTicks, lineMarkerStroke, selectedChartMarkerExtent, selectedLineMarkerRadius,
+  showCashFlowTickMarker, showLineMarker } from "./chart-geometry";
 
 export type FinancialChartPoint = {
   label: string;
@@ -46,6 +47,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
   const metricKey = (label: string) => `${fontScale}/${fontsLoaded}/${label}`;
   const metrics = tickLabels.map((label) => labelMetrics[metricKey(label)]);
   const tickWidths = metrics.map((metric) => metric?.width ?? 0);
+  const markerExtent = vertical ? 0 : selectedChartMarkerExtent(!!distinguishSeries);
   const endLabelInset = Math.min(width / 6, (tickWidths[tickWidths.length - 1] ?? 0) / 2 + 2);
   const geometry = useMemo(() => {
     const values = points.flatMap((point) => point.values.filter((value): value is number => value !== null));
@@ -68,8 +70,12 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       return scaled.format(tick / divisor) + suffix;
     });
     const left = Math.min(width * 0.43, Math.max(...labels.map((label) => label.length)) * labelSize * 0.64 + 9);
-    const right = Math.max(left + 25, width - Math.max(18, endLabelInset));
-    const { pointLeft, pointRight, barWidth } = chartPointBounds(left, right, points.length, !!vertical);
+    // The tick labels are anchored 5 dp left of the grid. Inset line points
+    // inside both grid ends for the full selected shape, including its stroke.
+    // The endpoint centers also drive the horizontal labels and gesture math.
+    const markerInset = markerExtent > 0 ? Math.ceil(markerExtent) + 1 : 0;
+    const right = Math.max(left + 25, width - Math.max(18, endLabelInset - markerInset));
+    const { pointLeft, pointRight, barWidth } = chartPointBounds(left, right, points.length, !!vertical, markerExtent);
     const top = 10;
     const scale = (y: number) => bottom - (y - axis.low) / (axis.high - axis.low) * (bottom - top);
     const dx = (i: number) => chartPointX(i, pointLeft, pointRight, points.length);
@@ -96,7 +102,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
       return { paths, markers };
     });
     return { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, series };
-  }, [bottom, currency, distinguishSeries, endLabelInset, labelSize, names, points, reference, semanticMoney, vertical, width]);
+  }, [bottom, currency, distinguishSeries, endLabelInset, labelSize, markerExtent, names, points, reference, semanticMoney, vertical, width]);
   const { top, left, pointLeft, pointRight, barWidth, dx, scale, ticks, series } = geometry;
   const axisLabels = metrics.every(Boolean) ? chartTicks(points.map((_, i) => dx(i)), tickWidths, width) : [];
   const labeledPoints = new Set(axisLabels.map((label) => label.index));
@@ -133,7 +139,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
     <GestureDetector gesture={gesture}>
       <View collapsable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}>
-        <Svg width={width} height={bottom + Math.ceil(labelSize * 0.6) + 2} pointerEvents="none">
+        <Svg width={width} height={bottom + Math.max(Math.ceil(labelSize * 0.6) + 2, Math.ceil(markerExtent) + 1)} pointerEvents="none">
           {ticks.filter(({ tick }) => tick !== reference).map(({ tick, label, y }) => <Line key={label + tick} x1={left} x2={width - 1} y1={y} y2={y}
             stroke={tick === 0 ? palette.mutedForeground : palette.border} strokeWidth={tick === 0 ? 1.4 : 0.7} />)}
           {ticks.map(({ tick, label, y }) => <Text key={tick} x={left - 5} y={y + labelSize * 0.33}
@@ -157,7 +163,7 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
                 {!!paths.complete && <Path d={paths.complete} stroke={color} strokeWidth={2} fill="none" />}
                 {!!paths.incomplete && <Path d={paths.incomplete} stroke={color} strokeWidth={2} fill="none" strokeDasharray="5 4" />}
                 {!distinguishSeries && markers.filter((point) => point.index !== index).map(({ index: point, x, y, hollow }) =>
-                  <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={1.4} />)}
+                  <Circle key={point} cx={x} cy={y} r={3} fill={hollow ? palette.surface : color} stroke={color} strokeWidth={lineMarkerStroke} />)}
               </G>;
             })}
             {distinguishSeries ? cashFlowMarkerOrder.map((i) => {
@@ -173,8 +179,8 @@ export function InspectChart({ points, names, selectedIndex, initialIndex, onIns
             }) : selected.values.map((value, i) => {
               if (value === null || !Number.isFinite(value)) return null;
               const color = seriesColors[i % seriesColors.length];
-              return <Circle key={i} cx={activeX} cy={scale(value)} r={4.5}
-                fill={selected.incomplete ? palette.surface : color} stroke={palette.foreground} strokeWidth={1.4} />;
+              return <Circle key={i} cx={activeX} cy={scale(value)} r={selectedLineMarkerRadius}
+                fill={selected.incomplete ? palette.surface : color} stroke={palette.foreground} strokeWidth={lineMarkerStroke} />;
             })}
           </>}
         </Svg>

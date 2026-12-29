@@ -84,7 +84,7 @@ export function usePlanSave(close: () => void, { dirty = false, active = true, d
     return stale || busy || (pending && (!command || !scope.canRetryMutation(command)));
   }
 
-  async function send(command: PlanMutation, success: string) {
+  async function send(command: PlanMutation, success: string, undoChangesActuals?: boolean) {
     if (isBusy() || disabled(command)) return;
     inFlight.current = true;
     Keyboard.dismiss();
@@ -99,7 +99,7 @@ export function usePlanSave(close: () => void, { dirty = false, active = true, d
         const key = uuid.v4();
         submitted.current = { payload, key, success };
         return key;
-      });
+      }, undoChangesActuals);
       switch (result.status) {
         case "saved": finish(success); break;
         case "rejected":

@@ -3,7 +3,7 @@ import { isRefreshToken, type FinanceMutationOperation } from "./account-api";
 import { planOperations } from "./planning-contract";
 
 export type PendingExpense = { key: string; month: string };
-export type PendingMutation = { key: string; operation: FinanceMutationOperation; payload?: string };
+export type PendingMutation = { key: string; operation: FinanceMutationOperation; payload?: string; undoChangesActuals?: boolean };
 export type StoredExpenseSession = { refreshToken: string; pendingExpense: PendingExpense };
 export type StoredMutationSession = { refreshToken: string; pendingMutation: PendingMutation };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -28,11 +28,12 @@ function readWriteSession(value: string | null): StoredExpenseSession | StoredMu
     if (pendingMutation) {
       if (typeof pendingMutation.key !== "string" || !uuid.test(pendingMutation.key) ||
         !mutationOperations.includes(pendingMutation.operation)) return null;
-      const { key, operation, payload } = pendingMutation;
+      const { key, operation, payload, undoChangesActuals } = pendingMutation;
       // Preserve the receipt key even if a stored payload cannot be replayed.
       const replay = operation.startsWith("plan.") && typeof payload === "string" && payload.length <= 8_192
         ? readPlanningPayload(payload, operation) : undefined;
-      return { refreshToken, pendingMutation: { key, operation, ...(replay ? { payload: replay } : {}) } };
+      return { refreshToken, pendingMutation: { key, operation, ...(replay ? { payload: replay } : {}),
+        ...(operation === "plan.undo" && typeof undoChangesActuals === "boolean" ? { undoChangesActuals } : {}) } };
     }
     if (!pendingExpense || typeof pendingExpense.key !== "string" ||
         !uuid.test(pendingExpense.key) || typeof pendingExpense.month !== "string" ||
@@ -82,7 +83,10 @@ export function createSessionStorage(options: SessionStorageOptions) {
       const credential = pendingExpense ? JSON.stringify({
         refreshToken, pendingExpense: { key: pendingExpense.key, month: pendingExpense.month },
       }) : pendingMutation ? JSON.stringify({
-        refreshToken, pendingMutation: { key: pendingMutation.key, operation: pendingMutation.operation, payload: pendingMutation.payload },
+        refreshToken, pendingMutation: {
+          key: pendingMutation.key, operation: pendingMutation.operation, payload: pendingMutation.payload,
+          undoChangesActuals: pendingMutation.operation === "plan.undo" ? pendingMutation.undoChangesActuals : undefined,
+        },
       }) : refreshToken;
       await options.writeCredential(credential);
       await options.writeSessionMarker(true);

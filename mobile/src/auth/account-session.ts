@@ -186,7 +186,8 @@ export function createAccountSession(
     lifecycle.writeAttempt = null;
     const pending = lifecycle.pendingWrite;
     if (!mutationMarker(pending) || !pending.payload) return;
-    const receiptIdentity = { key: pending.key, operation: pending.operation };
+    const receiptIdentity: PendingMutation = { key: pending.key, operation: pending.operation,
+      ...(pending.undoChangesActuals !== undefined ? { undoChangesActuals: pending.undoChangesActuals } : {}) };
     lifecycle.pendingWrite = receiptIdentity;
     void queueStorage(async () => {
       if (current !== lifecycle || lifecycle.pendingWrite !== receiptIdentity || !lifecycle.refreshToken) return;
@@ -431,11 +432,13 @@ export function createAccountSession(
         void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "transactions"] }).catch(() => {});
         void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "transaction-detail"] }).catch(() => {});
       }
-      if (marker.operation === "plan.generate" || marker.operation === "plan.undo") {
+      // Older pending undo receipts have no origin metadata. Refresh those
+      // conservatively. New undo metadata comes from the revision-pinned detail.
+      const changesActuals = marker.operation === "plan.generate" || marker.operation === "plan.undo" && marker.undoChangesActuals !== false;
+      if (changesActuals) {
         void lifecycle.cache.invalidateQueries({ queryKey: ["finance", "dashboard", "balance"] }).catch(() => {});
       }
-      // Receipts do not expose transaction effects. Refresh Insights for any recorded plan recovery.
-      if (outcome === "recorded" || (outcome === "saved" && (marker.operation === "plan.generate" || marker.operation === "plan.undo"))) {
+      if (changesActuals && outcome !== "closed") {
         cancelInsights(lifecycle.cache);
         void lifecycle.cache.invalidateQueries({ queryKey: insightsQueryKey }).catch(() => {});
       }
@@ -451,11 +454,12 @@ export function createAccountSession(
       queryKey[1] !== "adjustments" && (outcome !== "closed" || queryKey[1] !== "insights") }).catch(() => {});
   }
 
-  function saveMutation(lifecycle: Lifecycle, input: FinanceMutation, newKey: () => string) {
+  function saveMutation(lifecycle: Lifecycle, input: FinanceMutation, newKey: () => string, undoChangesActuals?: boolean) {
     const serialized = JSON.stringify(input);
     const payload: FinanceMutation = JSON.parse(serialized);
     return saveWrite(lifecycle, serialized, () => ({ key: newKey(), operation: payload.operation,
-      ...(payload.operation.startsWith("plan.") ? { payload: serialized } : {}) }),
+      ...(payload.operation.startsWith("plan.") ? { payload: serialized } : {}),
+      ...(payload.operation === "plan.undo" && undoChangesActuals !== undefined ? { undoChangesActuals } : {}) }),
       (key, token, signal) => api.mutation(payload, key, token, signal));
   }
 
@@ -502,7 +506,8 @@ export function createAccountSession(
       saveExpense: (input: ExpenseInput, newKey: () => string) => saveExpense(lifecycle, input, newKey),
       reconcileExpense: (marker: PendingExpense) => reconcileWrite(lifecycle, marker),
       canRetryMutation: (input: FinanceMutation) => retryablePayload(lifecycle) === JSON.stringify(input),
-      saveMutation: (input: FinanceMutation, newKey: () => string) => saveMutation(lifecycle, input, newKey),
+      saveMutation: (input: FinanceMutation, newKey: () => string, undoChangesActuals?: boolean) =>
+        saveMutation(lifecycle, input, newKey, undoChangesActuals),
       reconcileMutation: (marker: PendingMutation) => reconcileWrite(lifecycle, marker),
       plannedMonth: (query: MonthlyPlanQuery, signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.plannedMonth(query, token, lifecycle.abort.signal, signal), signal),

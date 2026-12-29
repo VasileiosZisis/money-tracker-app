@@ -714,8 +714,9 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
       return dashboardMonth(await request(withQuery("dashboard/month", { month }), signal, undefined, accessToken, sessionSignal));
     },
     async insights(query: InsightsQuery, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
-      const { period, changeWindow, ...filters } = query;
-      const path = withQuery("insights", { ...filters, period: period?.toString(), changeWindow: changeWindow?.toString() });
+      const { period, changeWindow, changeMonth, categoryId } = query;
+      const path = withQuery("insights", { categoryId, period: period?.toString(), changeWindow: changeWindow?.toString(),
+        changeMonth: changeWindow === 1 ? changeMonth : undefined });
       return insights(await request(path, signal, undefined, accessToken, sessionSignal));
     },
     async dashboardBalance(range: BalanceRange, accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {

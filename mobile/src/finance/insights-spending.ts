@@ -16,21 +16,57 @@ function insightCurrencyDigits(currency: string) {
   return precision;
 }
 
-/** Match web currency display precision using decimal digits, including ties. */
-export function formatInsightMoney(value: string, currency: string, locale?: string) {
-  const precision = insightCurrencyDigits(currency);
+function decimalParts(value: string) {
   const [mantissa, exponent = "0"] = value.toLowerCase().split("e");
   const negative = mantissa.startsWith("-");
   const [whole, fraction = ""] = (negative ? mantissa.slice(1) : mantissa).split(".");
-  const digits = whole + fraction;
-  const cut = whole.length + Number(exponent) + precision;
+  return { digits: whole + fraction, point: whole.length + Number(exponent), negative };
+}
+
+function roundedDecimal(value: string, precision: number) {
+  const { digits, point, negative } = decimalParts(value);
+  const cut = point + precision;
   // Keep the serialized value printable without expanding a malformed exponent.
-  if (cut > 1000) return `${currency} ${value}`;
+  if (cut > 1000) return null;
   // Only indices and the rounding digit become numbers. The amount stays exact.
   const kept = cut <= 0 ? "0" : digits.slice(0, cut).padEnd(cut, "0");
   const rounded = (BigInt(kept) + (cut >= 0 && digits[cut] >= "5" ? 1n : 0n)).toString().padStart(precision + 1, "0");
   const amount = precision === 0 ? rounded : `${rounded.slice(0, -precision)}.${rounded.slice(-precision)}`;
-  return formatMoney((negative ? "-" : "") + amount, currency, locale, precision);
+  return (negative ? "-" : "") + amount;
+}
+
+/** Match web currency display precision using decimal digits, including ties. */
+export function formatInsightMoney(value: string, currency: string, locale?: string) {
+  const precision = insightCurrencyDigits(currency);
+  const amount = roundedDecimal(value, precision);
+  return amount === null ? `${currency} ${value}` : formatMoney(amount, currency, locale, precision);
+}
+
+export function insightDecimalSign(value: string) {
+  const [mantissa] = value.toLowerCase().split("e");
+  return /[1-9]/.test(mantissa) ? (mantissa.startsWith("-") ? -1 : 1) : 0;
+}
+
+export function formatExactInsightMoney(value: string, currency: string, signed = false, locale?: string) {
+  const { digits, point } = decimalParts(value);
+  const sign = insightDecimalSign(value);
+  const prefix = signed && sign > 0 ? "+" : "";
+  if (sign === 0) return formatInsightMoney("0", currency, locale);
+  const precision = Math.max(insightCurrencyDigits(currency), digits.replace(/0+$/, "").length - point);
+  // Use the authoritative scientific representation if Intl's fraction limit is exceeded.
+  if (precision > 20 || point + precision > 1000) return `${prefix}${value} ${currency}`;
+  const amount = roundedDecimal(value, precision);
+  return amount === null ? `${prefix}${value} ${currency}` : prefix + formatMoney(amount, currency, locale, precision);
+}
+
+export function formatInsightPercent(value: string, locale?: string) {
+  const sign = insightDecimalSign(value);
+  const prefix = sign < 0 ? "−" : sign > 0 ? "+" : "";
+  const rounded = roundedDecimal(value.replace(/^-/, ""), 1);
+  if (rounded === null) return `${prefix}${value.replace(/^-/, "")}%`;
+  const decimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1 }).formatToParts(0.1)
+    .find(({ type }) => type === "decimal")?.value ?? ".";
+  return prefix + (sign !== 0 && rounded === "0.0" ? "<0.1" : rounded).replace(".", decimal) + "%";
 }
 
 export function consistencyGeometry(metric: ConsistencyMetric) {

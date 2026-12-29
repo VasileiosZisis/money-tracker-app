@@ -176,8 +176,9 @@ export function SelectorPair({ first, second, labelAlign }: {
   </View>;
 }
 
-export function Segments<T extends string>({ options, value, choose, label, icons }: {
-  options: readonly T[]; value: T; choose: (value: T) => void; label: string; icons?: Partial<Record<T, IconName>>;
+export function Segments<T extends string>({ options, value, choose, label, optionLabel, icons }: {
+  options: readonly T[]; value: T; choose: (value: T) => void; label: string; optionLabel?: (item: T) => string;
+  icons?: Partial<Record<T, IconName>>;
 }) {
   const { palette } = useAppearance();
   const { width: screen } = useWindowDimensions();
@@ -187,7 +188,7 @@ export function Segments<T extends string>({ options, value, choose, label, icon
   const stacked = segmentsStack(words.map(labels.widthOf), options.length, width || screen - 64, !!icons);
   return <View accessibilityLabel={label} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     style={[styles.segments, { backgroundColor: palette.segmentTrack }, stacked && { flexDirection: "column" }]}>
-    {options.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityLabel={item}
+    {options.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityLabel={optionLabel?.(item) ?? item}
       accessibilityState={{ selected: value === item }} onPress={() => { if (item !== value) choose(item); }}
       style={({ pressed }) => [styles.segment, !stacked && { flex: 1 }, value === item && { backgroundColor: palette.segmentSelected }, pressed && { opacity: 0.72 }]}>
       {icons?.[item] && <NativeIcon name={icons[item]} color={value === item ? palette.primary : palette.mutedForeground} size={16} />}

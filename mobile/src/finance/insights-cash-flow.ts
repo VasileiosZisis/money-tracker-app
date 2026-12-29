@@ -10,21 +10,42 @@ type AccountClock = Pick<InsightsData, "localDate" | "currentMonth" | "currency"
 type CashFlowResult = InsightsData["monthlyResult"];
 type CashFlowMonth = CashFlowResult["months"][number];
 
-export function cashFlowQuery(period: CashFlowPeriod, clock: AccountClock, categoryId?: string) {
-  const query: InsightsQuery = { period: period === "3" ? 3 : period === "12" ? 12 : 6, ...(categoryId ? { categoryId } : {}) };
+export function cashFlowQuery(period: CashFlowPeriod, clock: AccountClock, categoryId?: string,
+  changeWindow?: InsightsQuery["changeWindow"], pair?: string) {
+  const changeMonth = changeWindow === 1 ? pair : undefined;
+  const query: InsightsQuery = { period: period === "3" ? 3 : period === "12" ? 12 : 6,
+    ...(categoryId ? { categoryId } : {}), ...(changeWindow ? { changeWindow } : {}), ...(changeMonth ? { changeMonth } : {}) };
   return {
     query,
-    key: ["finance", "insights", query.period, clock.localDate, clock.currentMonth, clock.currency, clock.timeZone, categoryId ?? null] as const,
+    key: ["finance", "insights", clock.localDate, clock.currentMonth, clock.currency, clock.timeZone,
+      query.period, changeWindow ?? null, changeMonth ?? null, categoryId ?? null] as const,
   };
 }
 
-export function sameInsightsPeriod(left: ReturnType<typeof cashFlowQuery>["key"], right?: readonly unknown[]) {
-  return right?.length === left.length && left.slice(0, -1).every((part, index) => right[index] === part);
+type InsightsKey = ReturnType<typeof cashFlowQuery>["key"];
+
+export function sameInsightsClock(left: InsightsKey, right?: readonly unknown[]) {
+  return right?.length === left.length && left.slice(0, 6).every((part, index) => right[index] === part);
+}
+
+export function sameInsightsPeriod(left: InsightsKey, right?: readonly unknown[]) {
+  return sameInsightsClock(left, right) && left[6] === right?.[6];
+}
+
+export function sameInsightsComparison(left: InsightsKey, right?: readonly unknown[]) {
+  return sameInsightsClock(left, right) && left[7] === right?.[7] && left[8] === right[8];
 }
 
 export function matchCashFlowResponse(data: InsightsData, query: InsightsQuery, clock: AccountClock, recheckAccount: () => void) {
   if (data.selection.period !== query.period) throw new AccountApiError("INVALID_RESPONSE");
   if ((data.selection.selectedCategoryId ?? null) !== null && data.selection.selectedCategoryId !== query.categoryId) {
+    throw new AccountApiError("INVALID_RESPONSE");
+  }
+  const { drivers } = data;
+  if (drivers && (drivers.window !== data.selection.changeWindow || drivers.selectedTargetMonth !== data.selection.changeMonth
+    || (query.changeWindow !== undefined && drivers.availableWindows.includes(query.changeWindow) && drivers.window !== query.changeWindow)
+    || (query.changeMonth && drivers.window === 1 && drivers.availableTargetMonths.includes(query.changeMonth)
+      && drivers.selectedTargetMonth !== query.changeMonth))) {
     throw new AccountApiError("INVALID_RESPONSE");
   }
   if (data.localDate !== clock.localDate || data.currentMonth !== clock.currentMonth || data.currency !== clock.currency) {
@@ -56,13 +77,14 @@ export function signedResult(amount: string, currency: string) {
 
 export function insightsCoverage(history: InsightsData["history"]) {
   const { coveredRange, requestedRange } = history;
-  const rangeLabel = (range: NonNullable<typeof coveredRange>) => range.startMonth === range.endMonth
-    ? formatPeriod(range.startMonth)
-    : `${formatPeriod(range.startMonth)} – ${formatPeriod(range.endMonth)}`;
   return {
-    requestedRange: rangeLabel(requestedRange),
-    coveredRange: coveredRange && rangeLabel(coveredRange),
+    requestedRange: insightsRangeLabel(requestedRange.startMonth, requestedRange.endMonth),
+    coveredRange: coveredRange && insightsRangeLabel(coveredRange.startMonth, coveredRange.endMonth),
   };
+}
+
+export function insightsRangeLabel(start: string, end: string) {
+  return start === end ? formatPeriod(start) : `${formatPeriod(start)} – ${formatPeriod(end)}`;
 }
 
 export function cashFlowPresentation(data: InsightsData) {
