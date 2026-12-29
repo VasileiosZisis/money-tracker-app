@@ -529,10 +529,13 @@ export function usePicker() {
 export function percentWidth(value: number): `${number}%` {
   return `${Math.max(0, Math.min(100, value))}%`;
 }
-export function Bar({ width, color, muted = false }: { width: number; color?: Palette["charts"][number]; muted?: boolean }) {
+export function Bar({ width, color, muted = false, minimumWidth }: {
+  width: number; color?: Palette["charts"][number]; muted?: boolean; minimumWidth?: number;
+}) {
   const { palette } = useAppearance();
   return <View importantForAccessibility="no-hide-descendants" style={{ backgroundColor: palette.muted, height: 7, borderRadius: 4 }}>
-    <View style={{ width: percentWidth(width), backgroundColor: color ?? palette.primary, height: 7, borderRadius: 4, opacity: muted ? 0.62 : 1 }} />
+    <View style={{ width: percentWidth(width), minWidth: minimumWidth, backgroundColor: color ?? palette.primary,
+      height: 7, borderRadius: 4, opacity: muted ? 0.62 : 1 }} />
   </View>;
 }
 

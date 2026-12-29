@@ -156,7 +156,8 @@ function AnnualSummary({ title, metric, currency, moneyBars }: {
     {values.map((amount, index) => <View key={index} style={{ gap: 4 }}>
       <MoneyRow title={index === 0 ? "Previous" : "Recent"}
         amount={formatExactInsightMoney(amount, currency, !moneyBars)} />
-      {widths && <Bar width={widths[index]} color={palette.charts[moneyBars === "income" ? 0 : 1]} muted={index === 0} />}
+      {widths && <Bar width={widths[index]} color={palette.charts[moneyBars === "income" ? 0 : 1]} muted={index === 0}
+        minimumWidth={insightDecimalSign(amount) > 0 ? 1 : undefined} />}
     </View>)}
     <MoneyRow title="Change" amount={formatExactInsightMoney(metric.change, currency, true)} tone="foreground" />
     {metric.changePercent !== null ? <Copy variant="small" tone="mutedForeground">{formatInsightPercent(metric.changePercent)} from previous year</Copy>

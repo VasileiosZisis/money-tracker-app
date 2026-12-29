@@ -112,6 +112,9 @@ test("diverging geometry uses one scale without reordering offsetting or tied ro
   assert.deepEqual(divergingWidths([{ change: "0" }]), [0]);
   assert.deepEqual(pairedWidths("0", "0"), [0, 0]);
   assert.deepEqual(pairedWidths("250", "1000"), [25, 100]);
+  const [previous, recent] = pairedWidths("123474224.01", "26612.31");
+  assert.equal(previous, 100);
+  assert.ok(recent > 0 && recent < 0.03);
 });
 
 test("each unusual finding opens only its canonical Transactions filters", () => {
