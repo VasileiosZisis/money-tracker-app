@@ -276,15 +276,21 @@ All transaction operations are scoped to the authenticated user.
 monthly cashflow and category behavior without presenting historical results as
 a budget, recommendation, or amount available to spend.
 
-On the E2 Android development candidate, native Insights opens Cash flow
+On the E4 Android development candidate, native Insights opens Cash flow
 with a six-completed-month default and the same server results as web. Native
 inspection starts on the incomplete current month when available. It retains
 the inspected month across periods while that month is eligible and opens
-Transactions for both types and all categories in that month. E3 adds the
-native Spending habits analyses with the same shared history period.
+Transactions for both types and all categories in that month. Spending habits
+uses the same shared history period.
 Composition selects the corresponding category trend. Trend inspection and
 monthly history link to Transactions filtered to that expense category and
-month. Changes opens its section in the authenticated web app.
+month. Native Changes contains Drivers of change, Unusual months and
+Year-over-year patterns. Drivers has independent one-, three- and six-month
+comparison windows and remembers the chosen month pair in one-month mode.
+Unusual months uses the shared history period and opens Transactions with
+the finding's month, type and category when applicable. The annual view uses
+two fixed trailing years of completed history. Section and inspection state
+stay in the active account workspace when returning from a drill-down.
 
 The contextual app bar identifies the route. **Cash flow** contains Monthly
 result. **Spending habits** contains Income and spending consistency, Spending

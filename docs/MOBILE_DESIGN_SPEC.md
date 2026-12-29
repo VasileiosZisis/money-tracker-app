@@ -238,6 +238,11 @@ Shared 3/6/12 completed months (default 6); compact inline label/segmented perio
 
 Primary typical monthly result (median of eligible completed monthly results), negative break-even gap if applicable, positive/negative/break-even completed-month counts in compact adaptive group. Primary typical result above chart, break-even gap prominent for negative result. Approved two clean lines (income/expense) with no area fill. Completed points use a filled income circle and spending diamond where shown, matching the legend. Draw the smaller circle with a surface-colored ring over the larger diamond where the series meet so both remain visible. Current incomplete month uses dashed connecting segments, hollow versions of the same markers and an explicit incomplete label; the dashed segment shows actual activity to date. Accessible month inspection panel shows exact income, expenses, signed actual result and relevant Transactions drill-down. **E-D01:** default inspection to the current incomplete month when available, with the latest selectable completed month as fallback. For twelve months plus current, reduce axis label density without dropping points. Never infer typical result by subtracting median expenses from median income; server median of results is authoritative.
 
+Leave room for the full selected marker and outline at both Cash flow plot
+endpoints. Use the same centers for the plotted points, horizontal labels
+and touch inspection. Retain the completed and incomplete marker treatments
+and measured horizontal label density at narrow widths.
+
 ### 9.3 Spending habits
 
 - **Income and spending consistency:** full-width stacked income and spending panels, each with median income/spending, observed min–max, middle 50% range with statistical range graphic (approved), neutral variation label, and counts of negative-result months coinciding with below-typical income, above-typical spending, both or neither. Use line for min–max, shaded quartile range and median marker. **E-D02:** use independently scaled Income and Spending charts, with explicit scale labels and always-visible exact amounts. Handle equal endpoints/zero values and insufficient history (at least three completed tracked months). Do not imply causation or affordability.

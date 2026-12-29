@@ -778,15 +778,20 @@ Insights-page interaction rules:
   server-only Insights reader. Mobile uses the authenticated, bounded
   `/api/v1/insights` GET with the same reader and statistical builders
 - key native Insights reads by session cache, requested period, expense
-  category selection and account
+  category selection, independent Drivers window and applicable month pair, and account
   local date, current month, currency and time zone. Consume the scope's abort
   signal and validate the period and returned account clock before publishing
   data. If a read crosses midnight, recheck the account clock and load the
   new key. Keep numerical chart coordinates separate from exact labels
-- keep aggregate native cards visible during a category-only query for the
-  same account clock and completed period. Publish category-specific values
-  only for the matching server-normalized selector. Use serialized Decimal
-  values and string-based formatting at web currency display precision
+- keep native cards visible while their own selectors and account clock
+  match. Only publish values with a matching response and show server-normalized
+  controls without a follow-up request. Derive money labels from serialized
+  decimals and retain sub-cent Drivers amounts through exact inspection
+- keep planning cache invalidation for Insights tied to generated actuals
+  and their undo, including recorded recovery. Persist the actuals impact
+  derived from revision-pinned undo details with the existing device-only
+  receipt marker. Recovered undo markers from earlier clients still refresh
+  conservatively when the effect is unknown
 - use URL-backed `categoryId`, `period=3|6|12`, `changeWindow=1|3|6`, and
   `changeMonth=YYYY-MM` controls, with 6 completed months as the default shared
   Insights period and 3 months as the default Drivers window; `categoryId` is
