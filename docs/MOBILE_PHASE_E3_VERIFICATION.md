@@ -5,8 +5,9 @@ The owner accepted the Android E2 development milestone at
 adds Income and spending consistency, Spending composition, and Category
 Spending Trends to the authenticated native Insights workspace. The original
 E3 candidate passed independent review and the owner completed the Samsung
-review. The corrected candidate awaits independent review and focused owner
-retesting before formal acceptance.
+review. The owner formally accepted the corrected Phase E3 candidate at
+`dd07b9f954deef8b3b3ecf7cd6db7899874c361a`. This record closes the private
+authentication findings and preserves the remaining verification limits.
 [E2 acceptance](MOBILE_PHASE_E2_VERIFICATION.md) · [Approved plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md)
 
 ## Owner review of the original E3 candidate
@@ -24,8 +25,8 @@ The owner rated all 14 areas Satisfactory at
 | Composition navigation | Satisfactory | Responsiveness | Satisfactory |
 | Category trend chart | Satisfactory | Overall satisfaction | Satisfactory |
 
-The owner requested two visual corrections. Both still require the focused
-owner retest below.
+The owner requested two visual corrections. The focused retest procedure
+below records how to exercise the corrected candidate.
 
 | Finding | Cause and correction |
 | --- | --- |
@@ -163,22 +164,103 @@ was reviewed in source. Physical screen-reader verification remains open.
   displayed ticks, with the original selected and incomplete marker styling.
   Mobile UX reviewed the rendered evidence and observed that the first Cash
   flow spending diamond can touch the €1k vertical-scale label on this fixture.
-  That existing marker spacing remains open. The corrected candidate still
-  awaits the focused physical owner retest.
+  **E3-R03 remains open for correction during E4.**
 
-### E3-V01 · Private browser sign-in
+### E3-V01 · Private browser sign-in · Closed
 
-The fixture's pinned database trust chain was verified for localhost and
-127.0.0.1 and is valid through **January 11, 2027 at 18:40 UTC**. The private
-tailnet endpoint and CashContour Dev support the focused Samsung retest.
-Developer web comparisons for the original candidate used an expiring session
-scoped to this fictional fixture. Interactive browser sign-in still requires
-the previously approved development Google **Web application** OAuth client
-JSON with its original client ID and secret, the private redirect
-`https://goneaway.tail636dae.ts.net/api/auth/callback/google`, and the approved
-test account authorized on that OAuth consent screen. Supply the JSON through
-an approved local credential location and share only its path. Restore and
-verify the interactive browser flow before final Phase E integration review.
+The owner added the review Google account as a test user and created a new
+secret on the approved Web application client in `cashcontour-development`.
+The private review launcher now reads that credential instead of the
+placeholder Google rejected. Its local runtime copy is outside the Git
+checkout, with access limited to the workstation operator and privileged system
+accounts. With owner approval, inheritance was removed from the exact
+downloaded file and explicit access was retained for the workstation operator
+and Windows SYSTEM. Ownership and file contents were preserved. Both copies
+are outside Git, their file hashes match, and the launcher still reaches
+Google with the secured client. The owner approved formal closure.
+
+The owner confirmed normal Google sign-in at the
+[private review site](https://goneaway.tail636dae.ts.net), fictional Dashboard
+data, authenticated Insights, sign-out, and successful sign-in again. A new
+launch of the private Next.js service read the installed credential and reached
+the Google account chooser with PKCE and the exact callback
+`https://goneaway.tail636dae.ts.net/api/auth/callback/google`. With a clean
+session, Dashboard and Insights redirected to login and the mobile account
+endpoint returned HTTP 401 without a bearer credential. A read-only fixture
+check found the expected single Google-linked fictional account and only
+fictional E3 transactions. All runtime changes were limited to the private
+review service. Production authentication, deployment, and database
+configuration were unchanged.
+
+Tailnet-only HTTPS passed trust and hostname checks. Its certificate expires
+**February 22, 2027 at 16:54 UTC**. With owner approval, the fixture CA and
+server certificate were replaced and PostgreSQL was reloaded in place.
+The new CA expires **March 29, 2027 at 14:20 UTC** and the server certificate
+expires **March 28, 2027 at 14:20 UTC**. The new CA pin validated fresh
+connections for `localhost` and `127.0.0.1`. The previous CA and an incorrect
+hostname were rejected. The container, fixture identity, row counts, and
+transaction checksum remained intact. The private web launcher restarted
+successfully. The owner then confirmed normal browser Google sign-in and
+authenticated fictional Insights under the new database certificates.
+
+#### Renew the review database certificates
+
+1. With owner authorization, identify the running isolated PostgreSQL
+   container and its guarded fixture directory. Keep the container running
+   because its database is on a temporary filesystem. Schedule a brief pause
+   for review clients while switching the trust pin.
+2. In that private directory, stage a new CA and a new server certificate and
+   key using the
+   [fixture certificate procedure](MOBILE_POSTGRES_VERIFICATION.md#provisioning-after-approval).
+   Include both `DNS:localhost` and `IP:127.0.0.1` in the server certificate
+   SANs. Verify the chain, names, certificate dates, and key match before
+   installation. Keep the CA key on the host. Retain the old certificate
+   files and manifest privately for rollback before they expire.
+3. Replace the server files in the host's fixture mount so future
+   provisioning uses the new pair. Install both files into the running
+   container's `/run/cc-fixture` with PostgreSQL ownership and key mode
+   `0600`. Reload PostgreSQL with `SELECT pg_reload_conf();` and verify that
+   new connections present the replacement leaf. PostgreSQL reads its TLS
+   files on reload. [PostgreSQL 17 SSL documentation](https://www.postgresql.org/docs/17/ssl-tcp.html)
+4. Replace the host fixture CA and update only `caSha256` in its manifest
+   with the SHA-256 hash of the new CA file. Preserve the fixture marker,
+   database identity, and `verify-full` settings. Start a fresh private web
+   process so its database pool and Node trust configuration load the new CA.
+   Verify new PostgreSQL connections for both names, rejection of an untrusted
+   CA or wrong name, the fictional account, and the private web and mobile
+   reads before resuming the review.
+
+### E3-V02 · Optimized development authentication · Closed
+
+Fresh Google sign-in failed before account selection in the optimized
+CashContour Dev Metro session on port `8089`. The fixture issued challenges,
+and those attempts did not reach token exchange. On the same Samsung and
+installed APK, the existing development Metro session on port `8087` reached
+the chooser and the owner completed sign-in. The fixture confirmed revocation
+of the old session, consumption of the Google challenge, and issuance of a
+new active session for the fictional account.
+
+Both Android Metro manifests advertised the same private API origin, native
+Google client, and Hermes engine. Port `8087` uses a development bundle.
+Port `8089` uses `--no-dev --minify`. After restoring the USB forward and
+restarting Metro with its original settings, the optimized app reproduced
+`native-unavailable` at the deferred Google module load. Disabling Metro lazy
+bundling alone made that same optimized build and APK reach the Google
+chooser. This isolates the failure to loading the deferred Google module
+with optimized lazy bundling in the private Dev client.
+
+The private `metro-fresh` launcher now sets `EXPO_NO_METRO_LAZY=1` for port
+`8089`. It retains `--no-dev --minify`, the existing APK and Hermes, and the
+same authentication configuration. Restarting the launcher without an
+ambient override reproduced those settings. Temporary diagnostic code was
+removed. The owner completed fresh sign-in on `8089` and saw the fictional
+Dashboard after the database certificate renewal. The fixture recorded
+revocation of the previous mobile session, consumption of the Google
+challenge, and issuance of one fresh active session. The owner repeated the
+exercise on `8087` with the renewed certificates and confirmed Dashboard and
+Insights. The fixture again recorded revocation, a consumed Google challenge,
+and a newly issued session. The owner approved formal closure for the private
+review launcher.
 
 ## Verification boundaries
 
