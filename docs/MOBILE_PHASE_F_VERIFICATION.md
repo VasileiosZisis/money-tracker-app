@@ -1,8 +1,10 @@
 # Phase F Settings and CSV verification
 
-**Status** · Development verification in progress. Phase F owner acceptance
-and production release are pending. The exact starting revision is the
-owner-accepted `mobile-dev` commit `fdfea859d45af5afcbb4ed8b619c0aea78c5738b`.
+**Status** · Development candidate for owner review. The exact starting
+revision is the owner-accepted `mobile-dev` commit
+`fdfea859d45af5afcbb4ed8b619c0aea78c5738b`. Implementation and regression
+coverage are at `833e2b684c5b49116757dd6234439ea780997648`. The published
+tip including this handoff is recorded in the accompanying publication record.
 [Phase E acceptance](MOBILE_PHASE_E4_VERIFICATION.md#formal-owner-acceptance)
 
 ## Architecture and authorization
@@ -53,6 +55,7 @@ catalog. The fresh target contained only fictional fixture data.
 | Web and mobile lint and typechecks | Passed. |
 | Production-format `npm run build` | Passed against the private isolated fixture configuration. |
 | Expo Android and iOS JavaScript exports | Bundles generated for both platforms. |
+| Guarded `test:postgres-fixture` migration, Phase D, Phase E and Phase F runs | Passed on isolated PostgreSQL 17 with pinned TLS. |
 | Local Android development build | Passed with the official verified Ninja release in a temporary build directory. No EAS build was started. |
 | Connected Vercel project | The live custom Ignored Build Step returned 0 for exactly `mobile-dev` and 1 for other branches. |
 
@@ -116,15 +119,36 @@ review and the PostgreSQL fixture connection used the pinned CA.
   folder using the Documents provider. The original import document's
   SHA-256 matched the source fixture. The device-saved December file matched
   the authenticated web download of the same ledger snapshot byte for byte.
+  The matching SHA-256 is `e1a841d7e61c3a4c21ab9d124bf5c503b34ce02ee5d1625d5980ee8515c603a1`.
   The Android share chooser received the same December filename from the
   app's private cache and was cancelled. January 2027 displayed the empty
   result without opening Android's document picker.
+- At 320 dp and 130% text, Settings displayed the account time zone and
+  stacked appearance controls in System dark and explicit Light. The
+  physical display was restored to its original density and 100% font scale.
+  The regular-size screenshots cover Settings and the native import flow.
 
 Before-dispatch storage failure and dispatch ordering were exercised in the
 native tests. The guarded database suite exercised overlapping same-key
 requests, changed input, lost-response reconciliation after commit, and
 closed operations. The phone verified process death after the response and
 before acknowledgment. A physical mid-commit connection loss is unobserved.
+
+## Verification limits
+
+- Account switching, setup loss and revocation were exercised in isolated
+  session and database tests. A full physical sign-out, setup handoff, second
+  account switch, and theme-persistence pass remain owner checks.
+- The phone verified an actual folder write, a share chooser cancellation,
+  a private handoff copy, and preservation of the original imported file.
+  Delivery to a receiving application, observing the 30-minute handoff
+  cleanup in real time, third-party provider failures, and physical iOS
+  temporary Inbox behavior remain unverified. Draft expiry and lifecycle
+  rules were verified in isolated PostgreSQL.
+- Physical compact evidence covers Settings. Compact CSV paging, keyboard
+  focus, reduced motion and physical assistive technology remain follow-up
+  checks. The Dev timing is a single sample. Hosted and signed-release
+  performance, including large-file phone timing, remain release gates.
 
 ## Focused owner checklist
 

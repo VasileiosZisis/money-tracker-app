@@ -274,8 +274,9 @@ and screen readers.
 ### F — Settings, CSV, and final usability
 
 **Status** — The owner authorized development from the accepted Phase E tip.
-The milestone is in development and owner acceptance is pending.
-[Phase F implementation plan](MOBILE_PHASE_F_PLAN.md)
+The development candidate is ready for owner review.
+[Phase F implementation plan](MOBILE_PHASE_F_PLAN.md) ·
+[Phase F verification and owner checklist](MOBILE_PHASE_F_VERIFICATION.md)
 
 Complete account time-zone editing, CSV preview/confirm and scoped export.
 Review onboarding handoff improvements, appearance settings, and consistency
