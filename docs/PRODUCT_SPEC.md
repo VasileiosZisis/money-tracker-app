@@ -848,6 +848,23 @@ with the documented unobserved scenarios open. Production release remains a
 separate decision. [Phase D acceptance evidence](MOBILE_PHASE_D_ACCEPTANCE.md)
 [Phase D acceptance](MOBILE_FEATURE_PARITY_PLAN.md#d--planning)
 
+### Native Phase E development milestone
+
+Native Insights presents all seven accepted historical analyses using the
+shared server calculations. The owner accepted consolidated Phase E at
+`fdfea859d45af5afcbb4ed8b619c0aea78c5738b` after six focused E4 checks.
+[Phase E verification and acceptance](MOBILE_PHASE_E4_VERIFICATION.md#formal-owner-acceptance)
+
+### Native Phase F development milestone
+
+The Phase F development work brings account time-zone editing, device
+appearance, CSV import and selected-month export to native Settings. Users
+review columns and classifications before confirming CSV import. They can
+verify an interrupted confirmation from Settings. The selected-month export
+offers platform save or share and retains the web CSV format. Owner
+acceptance and production release are separate decisions.
+[Phase F plan](MOBILE_PHASE_F_PLAN.md)
+
 ## Open Roadmap
 
 The [roadmap](ROADMAP.md) tracks open product ideas. The

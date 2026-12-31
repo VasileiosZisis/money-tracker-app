@@ -9,6 +9,7 @@ const mobileMigrations = [
   "20261126120000_add_mobile_session_foundation",
   "20261126130000_add_mobile_rate_limits",
   "20261203120000_add_mobile_write_receipts",
+  "20261229120000_add_mobile_csv_import",
 ];
 const finalWebMigration = "20260817120000_add_user_time_zone";
 const webTables = [
@@ -17,7 +18,7 @@ const webTables = [
 ];
 const mobileTables = [
   "MobileAuthChallenge", "MobileSession", "MobileRefreshCredential", "MobileRateLimitBucket", "MobileRateLimitCapacity",
-  "MobileWriteReceipt",
+  "MobileWriteReceipt", "MobileImportDraft", "MobileImportChunk", "MobileImportOutcome",
 ];
 
 function readMigrationFiles(stage: FixtureStage) {
@@ -70,6 +71,14 @@ export async function verifyFixtureSchema(client: Actor, stage: FixtureStage) {
   const tables = await client.query<{ tablename: string }>("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
   const expected = stage === "web" ? webTables : [...webTables, ...mobileTables];
   assert.deepEqual(tables.rows.map((row) => row.tablename).sort(), [...expected].sort());
+  if (stage !== "web") {
+    const storage = await client.query<{ relname: string; relpersistence: string }>(`
+      SELECT relname, relpersistence FROM pg_class WHERE relnamespace = 'public'::regnamespace
+        AND relname IN ('MobileImportDraft', 'MobileImportChunk', 'MobileImportOutcome') ORDER BY relname
+    `);
+    assert.deepEqual(storage.rows, [{ relname: "MobileImportChunk", relpersistence: "u" },
+      { relname: "MobileImportDraft", relpersistence: "u" }, { relname: "MobileImportOutcome", relpersistence: "p" }]);
+  }
   const { rows: indexes } = await client.query<{ indexname: string; indexdef: string }>(
     "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1::text[])", [expected],
   );

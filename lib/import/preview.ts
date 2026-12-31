@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { TransactionType } from "@/generated/prisma/enums";
 import { normalizeImportedClassificationName } from "@/lib/categories/name-normalization";
 import { detectImportColumnMapping } from "@/lib/import/columns";
+import { buildCategoryLookupKey } from "./classifications";
 import { parseCsvText } from "@/lib/import/csv";
 import {
   importPreviewFieldNames,
@@ -90,11 +91,6 @@ export type ImportPreviewResult = {
   rowsForConfirmation: ImportPreviewConfirmationRow[];
 };
 
-function buildCategoryLookupKey(type: TransactionType, categoryName: string) {
-  const normalizedName = normalizeImportedClassificationName(categoryName);
-  return `${type}:${normalizedName.toLowerCase()}`;
-}
-
 function normalizeRawField(field: ImportPreviewFieldName, value: string) {
   if (field === "category") {
     const normalized = normalizeImportedClassificationName(value);
@@ -156,6 +152,7 @@ export function buildImportPreview(input: {
   csvText: string;
   categories: ImportCategoryOption[];
   columnMapping?: ImportColumnMapping;
+  validateRow?: (row: typeof importPreviewRowSchema._output) => ImportPreviewRowError[];
 }) {
   const parsedCsv = parseCsvText(input.csvText);
 
@@ -214,8 +211,9 @@ export function buildImportPreview(input: {
     );
 
     const parsedRow = importPreviewRowSchema.safeParse(raw);
+    const errors = parsedRow.success ? input.validateRow?.(parsedRow.data) ?? [] : mapZodErrors(parsedRow.error);
 
-    if (!parsedRow.success) {
+    if (!parsedRow.success || errors.length) {
       previewRows.push({
         rowNumber: row.rowNumber,
         raw,
@@ -228,7 +226,7 @@ export function buildImportPreview(input: {
           source: normalizeRawField("source", raw.source),
           note: normalizeRawField("note", raw.note),
         },
-        errors: mapZodErrors(parsedRow.error),
+        errors,
         status: "invalid",
         categoryResolutionKey: null,
         resolvedCategoryId: null,

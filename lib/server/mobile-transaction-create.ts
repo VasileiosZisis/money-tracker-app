@@ -18,11 +18,11 @@ type Saved = { status: "saved"; id: string };
 type SuccessfulWrite = { status: "created" | "replayed"; id: string };
 type ReconcileOutcome = { status: "recorded"; id: string } | { status: "closed" };
 
-async function guardFinance(tx: MobileTransaction, identity: FinancialWriteIdentity, accessDigest: Uint8Array) {
+async function guardFinance(tx: MobileTransaction, identity: FinancialWriteIdentity, accessDigest: Uint8Array, accountLock: "read" | "write" = "read") {
   const { userId, sessionId } = identity;
   if (!isMobileUserAllowed(userId)) return { status: "invalid_credential" as const };
   const preferences = optionalMobileRow((await tx.query<Parameters<typeof resolveAccountSetup>[0] & { currency: string }>(
-    "lockFinancialAccount", [sessionId, userId, accessDigest],
+    accountLock === "write" ? "lockFinancialAccountForUpdate" : "lockFinancialAccount", [sessionId, userId, accessDigest],
   )).rows);
   if (!preferences) return { status: "invalid_credential" as const };
   const setup = resolveAccountSetup(preferences);
@@ -43,9 +43,10 @@ export type LockedFinancialAccount = { userId: string; currency: string; timeZon
 
 export function readMobileFinanceWithAccount<T>(
   identity: FinancialWriteIdentity, accessDigest: Uint8Array, read: (tx: MobileTransaction, account: LockedFinancialAccount) => Promise<T>,
+  accountLock: "read" | "write" = "read",
 ) {
   return runMobileTransaction<T | GuardFailure>(async (tx) => {
-    const guard = await guardFinance(tx, identity, accessDigest);
+    const guard = await guardFinance(tx, identity, accessDigest, accountLock);
     if (guard.status !== "ready") return guard;
     const localDate = getLocalDateInTimeZone(guard.timeZone, await readMobileDatabaseTime(tx));
     return read(tx, { userId: identity.userId, currency: guard.currency, timeZone: guard.timeZone, localDate, month: localDate.slice(0, 7) });

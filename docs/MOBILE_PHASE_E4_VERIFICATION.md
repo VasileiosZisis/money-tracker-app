@@ -1,6 +1,6 @@
 # Phase E4 Changes verification and owner checklist
 
-**Status** · Android development candidate for owner review. The development
+**Status** · Owner accepted E4 and consolidated Phase E. The development
 baseline was `6b5b1e4fb45b65dc7dc7af2bdcfbba351b67c404` on `mobile-dev`.
 The working tree was clean. GitHub independently confirmed the exact branch
 tip before implementation. The accepted E3 implementation remains
@@ -227,7 +227,7 @@ for exact-cent parity against legacy row-order arithmetic above the full-row
 fallback threshold. Also retain the [Phase D observations](MOBILE_PHASE_D_ACCEPTANCE.md#findings-and-outstanding-observations).
 Physical TalkBack, VoiceOver, signed physical iOS, signed-release
 performance, dependency advisory review and fresh EAS archive inspection
-remain separate. Phase E acceptance requires owner review.
+remain separate from the Phase E owner acceptance recorded below.
 
 The fixture and native regression suite cover expired and revoked sessions,
 setup loss, account-local date transitions, stale reads and recovery. The
@@ -239,3 +239,17 @@ The connected Vercel project was inspected read-only. Its custom Ignored
 Build Step returns 0 exactly for `mobile-dev` and 1 for other branches.
 The private services and the separate installed CashContour Dev app are
 the targets for this review.
+
+## Formal owner acceptance
+
+The owner formally accepted Phase E4 and the consolidated Phase E Insights
+milestone on `mobile-dev` at `fdfea859d45af5afcbb4ed8b619c0aea78c5738b`.
+All six focused owner verification checks passed. The owner approved closure
+of E3-R03 and accepted the financial presentation, including the documented
+percentage-rounding difference and E1 extreme-precision limitation. E3-V01
+and E3-V02 remain closed. Existing observations and platform and release
+verification gates carry forward, including deliberate network interruption
+and live midnight rollover on the physical device where still unobserved.
+
+The owner authorized Phase F Settings, CSV import/export and usability as a
+development milestone. Production release remains unauthorized.

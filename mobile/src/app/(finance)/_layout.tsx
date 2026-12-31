@@ -31,6 +31,7 @@ export default function FinancialLayout() {
         <SuccessNoticeProvider session={scope.cache} enabled={scope.ready}>
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.background } }}>
             <Stack.Screen name="(workspaces)" />
+            <Stack.Screen name="csv-import" options={{ gestureEnabled: false }} />
             <Stack.Screen name="add-expense" options={{ animation: "none", gestureEnabled: false }} />
             <Stack.Screen name="transaction-detail" />
             <Stack.Screen name="edit-transaction" options={{ animation: "none", gestureEnabled: false }} />

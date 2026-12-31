@@ -354,6 +354,41 @@ Recorded transaction, category and plan receipts revalidate the web Insights
 path in case the original write response did not reach its revalidation step.
 [E1 plan and client contract](MOBILE_PHASE_E_INSIGHTS_PLAN.md#mobile-api)
 
+### Phase F Settings and CSV
+
+`GET /api/v1/settings/time-zone` returns the current zone, supported IANA
+choices and a revision. `PATCH` compares that revision under the account lock.
+A stale revision returns `STALE_RECORD` and the client refreshes its profile
+before it reports the active financial calendar. Existing `/me` stays the
+authoritative profile and its contract is unchanged.
+
+`/api/v1/settings/import` accepts bearer-authorized control messages and
+1 MiB binary chunks. At most 32 file chunks and eight decision chunks belong
+to one staged draft. CSV remains limited to 10,000 data rows. Server preview
+binds the file, account, session, classification snapshot, time zone and
+column mapping. `confirm` and `reconcile` require an operation UUID in the
+`Idempotency-Key` header. The outcome reports imported, skipped-duplicate,
+created-category and created-subcategory counts, and the latest month
+containing any inserted row. A zero import has no imported month. Equivalent
+replay returns the original outcome and a changed or closed confirmation key
+returns `CSV_IMPORT_CONFLICT`. Reconciliation returns the committed outcome or
+seals an absent operation so delayed delivery cannot commit it.
+
+Drafts expire after 30 minutes and are scoped to the user and native session.
+Applying the isolated development migration adds unlogged draft tables and
+one durable outcome table. Revocation, setup loss and confirmation remove
+the corresponding draft. Each maintenance pass may remove up to eight
+expired drafts. Existing maintenance and account-lifetime record receipts
+retain their contracts. See the [Phase F plan](MOBILE_PHASE_F_PLAN.md) for
+data lifecycle and release limitations.
+
+`GET /api/v1/settings/export?month=YYYY-MM` returns an authenticated private
+CSV attachment or HTTP 204 for an empty selection. It shares the web query and
+serializer. The mobile read has a 100,000-row cap and a conservative 64 MiB
+encoded-size estimate. Over the mobile bound it returns `EXPORT_TOO_LARGE`
+and the user can use the existing web download. No legacy endpoint changes
+its response contract.
+
 ## Ordering and database limits
 
 The trusted source policy for each route must commit before lifecycle work.

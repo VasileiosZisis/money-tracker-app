@@ -45,6 +45,8 @@ model User {
   sessions               Session[]
   mobileSessions         MobileSession[]
   mobileWriteReceipts    MobileWriteReceipt[]
+  mobileImportDraft      MobileImportDraft?
+  mobileImportOutcomes   MobileImportOutcome[]
   categories             Category[]
   transactions           Transaction[]
   balanceAdjustments     BalanceAdjustment[]
@@ -54,6 +56,46 @@ model User {
   plannedIncomeOccurrences PlannedIncomeOccurrence[]
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
+}
+
+model MobileImportDraft {
+  userId    String   @id
+  id        String   @db.Uuid
+  sessionId String
+  revision  Int      @default(0)
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   MobileSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  chunks    MobileImportChunk[]
+
+  @@unique([userId, id])
+  @@index([expiresAt])
+}
+
+model MobileImportChunk {
+  userId   String
+  draftId  String @db.Uuid
+  kind     String
+  position Int
+  content  Bytes
+  draft    MobileImportDraft @relation(fields: [userId, draftId], references: [userId, id], onDelete: Cascade)
+
+  @@id([userId, draftId, kind, position])
+}
+
+model MobileImportOutcome {
+  userId               String
+  key                  String   @db.Uuid
+  requestDigest        Bytes?
+  importedCount        Int?
+  skippedDuplicateCount Int?
+  createdCategoryCount Int?
+  createdSubcategoryCount Int?
+  importedMonth        String?
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  user                 User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
 }
 
 model MobileWriteReceipt {
@@ -141,6 +183,7 @@ model MobileSession {
   revokedAt          DateTime?                 @db.Timestamptz(3)
   user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   refreshCredentials MobileRefreshCredential[]
+  csvImportDrafts    MobileImportDraft[]
 
   @@index([userId])
   @@index([absoluteExpiresAt, id])

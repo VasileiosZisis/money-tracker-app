@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 
-import { TransactionType } from "@/generated/prisma/enums";
+import type { TransactionType } from "@/generated/prisma/enums";
 import {
   actionError,
   actionSuccessWithData,
@@ -15,9 +15,10 @@ import {
   confirmImportSchema,
   importColumnMappingSchema,
   type ConfirmImportInput,
-  type ImportPreviewConfirmationRow,
 } from "@/lib/validators/import";
 import { transactionInputSchema } from "@/lib/validators/transaction";
+import { buildCategoryLookupKey, buildSubcategoryLookupKey, collectRequiredCategoryResolutions } from "./classifications";
+import { isCsvImportFile } from "./shared";
 
 export type ImportPreviewActionResult = ActionResultWithData<ImportPreviewResult>;
 
@@ -27,16 +28,6 @@ export type ConfirmImportResult = ActionResultWithData<{
   createdCategoryCount: number;
   createdSubcategoryCount: number;
 }>;
-
-function buildCategoryLookupKey(type: TransactionType, categoryName: string) {
-  const normalizedName = normalizeImportedClassificationName(categoryName);
-  return `${type}:${normalizedName.toLowerCase()}`;
-}
-
-function buildSubcategoryLookupKey(categoryId: string, subcategoryName: string) {
-  const normalizedName = normalizeImportedClassificationName(subcategoryName);
-  return `${categoryId}:${normalizedName.toLowerCase()}`;
-}
 
 function buildDuplicateRowKey(row: {
   type: TransactionType;
@@ -67,15 +58,7 @@ function assertCsvFile(file: FormDataEntryValue | null) {
     throw new Error("The selected CSV file is empty.");
   }
 
-  const fileName = file.name.trim();
-  const lowerFileName = fileName.toLowerCase();
-  const lowerMimeType = file.type.toLowerCase();
-
-  if (
-    !lowerFileName.endsWith(".csv") &&
-    !lowerMimeType.includes("csv") &&
-    !lowerMimeType.includes("comma-separated-values")
-  ) {
+  if (!isCsvImportFile(file.name, file.type)) {
     throw new Error("Only CSV files are supported right now.");
   }
 
@@ -112,40 +95,6 @@ function parseColumnMapping(formData: FormData) {
   }
 
   return parsedMapping.data;
-}
-
-function collectRequiredCategoryResolutions(rows: ImportPreviewConfirmationRow[]) {
-  const resolutionMap = new Map<
-    string,
-    {
-      key: string;
-      type: TransactionType;
-      sourceName: string;
-      rowNumbers: number[];
-    }
-  >();
-
-  for (const row of rows) {
-    if (!row.categoryResolutionKey) {
-      continue;
-    }
-
-    const existing = resolutionMap.get(row.categoryResolutionKey);
-
-    if (existing) {
-      existing.rowNumbers.push(row.rowNumber);
-      continue;
-    }
-
-    resolutionMap.set(row.categoryResolutionKey, {
-      key: row.categoryResolutionKey,
-      type: row.type,
-      sourceName: row.categoryName,
-      rowNumbers: [row.rowNumber],
-    });
-  }
-
-  return resolutionMap;
 }
 
 function revalidateImportPaths() {

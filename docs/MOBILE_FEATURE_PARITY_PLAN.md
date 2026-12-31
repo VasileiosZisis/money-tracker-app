@@ -250,8 +250,12 @@ and typed client at `57e72cf75879904df677a5cefd2dd57adc20ac7f` after independent
 review. The owner accepted E2 Cash flow at `f615d6d50ca321fcabfc15eb5b52aebd564722fa`
 on `mobile-dev` as an Android development milestone after independent review
 and six successful focused Samsung retests. The owner accepted E3 Spending
-habits at `dd07b9f954deef8b3b3ecf7cd6db7899874c361a`. The E4 development
-candidate adds the three native Changes analyses and is pending owner review.
+habits at `dd07b9f954deef8b3b3ecf7cd6db7899874c361a`. The owner formally accepted
+E4 Changes and consolidated Phase E at `fdfea859d45af5afcbb4ed8b619c0aea78c5738b`
+after all six focused owner checks passed. E3-R03 is closed. The accepted
+financial presentation includes the documented percentage-rounding and
+extreme-precision limitations. E3-V01 and E3-V02 remain closed. The E4 record
+retains the outstanding observations and platform and release gates.
 [Implementation plan](MOBILE_PHASE_E_INSIGHTS_PLAN.md) ·
 [E1 verification](MOBILE_PHASE_E1_VERIFICATION.md) ·
 [E2 acceptance and verification](MOBILE_PHASE_E2_VERIFICATION.md) ·
@@ -268,6 +272,10 @@ thin history, and category comparisons. Charts remain usable with large text
 and screen readers.
 
 ### F — Settings, CSV, and final usability
+
+**Status** — The owner authorized development from the accepted Phase E tip.
+The milestone is in development and owner acceptance is pending.
+[Phase F implementation plan](MOBILE_PHASE_F_PLAN.md)
 
 Complete account time-zone editing, CSV preview/confirm and scoped export.
 Review onboarding handoff improvements, appearance settings, and consistency

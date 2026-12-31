@@ -2,13 +2,15 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { AccountApiError, type AccountApi, type AccountPreferences, type ExpenseInput, type FinanceMutation, type InsightsQuery, type Tokens, type TransactionFilters, type TransactionType } from "./account-api";
 import type { requestGoogleIdToken } from "./google-sign-in";
-import type { PendingExpense, PendingMutation, StoredExpenseSession, StoredMutationSession } from "./session-storage";
+import type { PendingExpense, PendingImport, PendingMutation, StoredExpenseSession, StoredImportSession, StoredMutationSession } from "./session-storage";
+import type { CsvConfirmInput, CsvOutcome, CsvPreviewInput, CsvReviewInput } from "./csv-contract";
 import type { BalanceRange } from "./dashboard-contract";
 import type { MonthlyPlanQuery, PlanCandidateQuery, PlanDetailQuery, TemplateQuery } from "./planning-contract";
 
 type Store = {
-  read(): Promise<string | StoredExpenseSession | StoredMutationSession | null>;
-  write(refreshToken: string, pendingExpense?: PendingExpense | null, pendingMutation?: PendingMutation | null): Promise<void>;
+  read(): Promise<string | StoredExpenseSession | StoredMutationSession | StoredImportSession | null>;
+  write(refreshToken: string, pendingExpense?: PendingExpense | null, pendingMutation?: PendingMutation | null,
+    pendingImport?: PendingImport | null): Promise<void>;
   clear(): Promise<void>;
 };
 
@@ -36,6 +38,8 @@ type Lifecycle = {
   retryAt: number;
   uncertain: boolean;
   pendingWrite: PendingWrite | null;
+  pendingImport: PendingImport | null;
+  importOutcome: CsvOutcome | null;
   writeAttempt: { serialized: string; dispatch: DispatchWrite } | null;
   savingWrite: boolean;
 };
@@ -82,13 +86,13 @@ export function createAccountSession(
     for (const listener of listeners) listener();
   }
 
-  function startLifecycle(refreshToken: string | null, pendingWrite: PendingWrite | null = null) {
+  function startLifecycle(refreshToken: string | null, pendingWrite: PendingWrite | null = null, pendingImport: PendingImport | null = null) {
     const lifecycle: Lifecycle = {
       abort: new AbortController(),
       cache: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
       refreshToken, tokens: null, renewing: null, reading: null, recovering: null,
       privacyRevision: 0, lastComplete: null, retryAt: 0, uncertain: false,
-      pendingWrite, writeAttempt: null, savingWrite: false,
+      pendingWrite, pendingImport, importOutcome: null, writeAttempt: null, savingWrite: false,
     };
     current = lifecycle;
     return lifecycle;
@@ -105,7 +109,9 @@ export function createAccountSession(
     return result;
   }
 
-  function storeCredential(refreshToken: string, pending: PendingWrite | null) {
+  function storeCredential(refreshToken: string, pending: PendingWrite | null, pendingImport?: PendingImport | null) {
+    if (pendingImport) return mutationMarker(pending) ? store.write(refreshToken, null, pending, pendingImport)
+      : store.write(refreshToken, pending, null, pendingImport);
     return mutationMarker(pending) ? store.write(refreshToken, null, pending) : store.write(refreshToken, pending);
   }
 
@@ -135,7 +141,7 @@ export function createAccountSession(
     try {
       await queueStorage(async () => {
         assertCurrent(lifecycle);
-        await storeCredential(tokens.refreshToken, lifecycle.pendingWrite);
+        await storeCredential(tokens.refreshToken, lifecycle.pendingWrite, lifecycle.pendingImport);
       });
     } catch (error) {
       if (current === lifecycle) await end("storage-unavailable", true);
@@ -184,6 +190,7 @@ export function createAccountSession(
 
   function clearDraftOnSetupLoss(lifecycle: Lifecycle) {
     lifecycle.writeAttempt = null;
+    lifecycle.importOutcome = null;
     const pending = lifecycle.pendingWrite;
     if (!mutationMarker(pending) || !pending.payload) return;
     const receiptIdentity: PendingMutation = { key: pending.key, operation: pending.operation,
@@ -191,7 +198,7 @@ export function createAccountSession(
     lifecycle.pendingWrite = receiptIdentity;
     void queueStorage(async () => {
       if (current !== lifecycle || lifecycle.pendingWrite !== receiptIdentity || !lifecycle.refreshToken) return;
-      await storeCredential(lifecycle.refreshToken, receiptIdentity);
+      await storeCredential(lifecycle.refreshToken, receiptIdentity, lifecycle.pendingImport);
     }).catch(() => {});
   }
 
@@ -247,7 +254,12 @@ export function createAccountSession(
           hideAccount(lifecycle);
           publish({ busy: false, notice: "connectivity" });
         } else {
+          let previousClockReads: Promise<void> | undefined;
           if (account.setupStatus === "COMPLETE") {
+            if (lifecycle.lastComplete && lifecycle.lastComplete.timeZone !== account.timeZone) {
+              lifecycle.privacyRevision++;
+              previousClockReads = lifecycle.cache.cancelQueries({ queryKey: ["finance"] });
+            }
             lifecycle.lastComplete = account;
           } else {
             clearDraftOnSetupLoss(lifecycle);
@@ -258,6 +270,12 @@ export function createAccountSession(
             }
           }
           publish({ account, accessExpiresAt, busy: false });
+          if (previousClockReads) {
+            await previousClockReads.catch(() => {});
+            if (current === lifecycle && snapshot.account === account) {
+              void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+            }
+          }
         }
       } catch (error) {
         if (current !== lifecycle) return;
@@ -295,6 +313,15 @@ export function createAccountSession(
       }
     })();
     return lifecycle.recovering;
+  }
+
+  async function refreshFinancialProfile(lifecycle: Lifecycle) {
+    await lifecycle.reading;
+    assertCurrent(lifecycle);
+    await revalidate(true);
+    assertCurrent(lifecycle);
+    if (snapshot.notice || snapshot.account?.setupStatus !== "COMPLETE") throw new AccountApiError("NETWORK");
+    return snapshot.account;
   }
 
   async function financialRequest<T>(
@@ -349,7 +376,7 @@ export function createAccountSession(
     return queueStorage(async () => {
       assertCurrent(lifecycle);
       if (!lifecycle.refreshToken) throw gone;
-      await storeCredential(lifecycle.refreshToken, marker);
+      await storeCredential(lifecycle.refreshToken, marker, lifecycle.pendingImport);
       assertCurrent(lifecycle);
       lifecycle.pendingWrite = marker;
     });
@@ -416,6 +443,64 @@ export function createAccountSession(
         publish({});
       }
     }
+  }
+
+  function persistImport(lifecycle: Lifecycle, pending: PendingImport | null) {
+    return queueStorage(async () => {
+      assertCurrent(lifecycle);
+      if (!lifecycle.refreshToken) throw gone;
+      await storeCredential(lifecycle.refreshToken, lifecycle.pendingWrite, pending);
+      assertCurrent(lifecycle);
+      lifecycle.pendingImport = pending;
+    });
+  }
+
+  async function runImport(lifecycle: Lifecycle, key: string, input?: CsvConfirmInput) {
+    assertCurrent(lifecycle);
+    if (lifecycle.savingWrite || (input && lifecycle.pendingImport)) return { status: "busy" as const };
+    if (snapshot.account?.setupStatus !== "COMPLETE") return { status: "unavailable" as const };
+    if (!input && lifecycle.pendingImport?.key !== key) return { status: "unavailable" as const };
+    lifecycle.savingWrite = true;
+    publish({});
+    try {
+      if (input) {
+        try { await persistImport(lifecycle, { key, draftId: input.draftId }); }
+        catch { return { status: "storage" as const }; }
+      }
+      try {
+        const result = await financialRequest(lifecycle, (token) => input
+          ? api.confirmCsv(input, key, token, lifecycle.abort.signal)
+          : api.reconcileCsv(key, token, lifecycle.abort.signal), undefined, true);
+        assertCurrent(lifecycle);
+        if (snapshot.account?.setupStatus !== "COMPLETE") return { status: "unavailable" as const };
+        lifecycle.importOutcome = result;
+        if (result.status === "recorded" && (result.importedCount || result.createdCategoryCount || result.createdSubcategoryCount)) {
+          await lifecycle.cache.cancelQueries({ queryKey: ["finance"] });
+          if (current === lifecycle && snapshot.account?.setupStatus === "COMPLETE") {
+            void lifecycle.cache.invalidateQueries({ queryKey: ["finance"] }).catch(() => {});
+          }
+        }
+        return result;
+      } catch (error) {
+        return { status: "uncertain" as const, ...(error instanceof AccountApiError && { code: error.code }) };
+      }
+    } finally {
+      if (current === lifecycle) {
+        lifecycle.savingWrite = false;
+        publish({});
+      }
+    }
+  }
+
+  async function finishImport(lifecycle: Lifecycle) {
+    if (!lifecycle.pendingImport || !lifecycle.importOutcome) return;
+    if (lifecycle.importOutcome.status === "closed") {
+      const { draftId } = lifecycle.pendingImport;
+      await financialRequest(lifecycle, (token) => api.modifyCsvDraft("discard", draftId, token, lifecycle.abort.signal)).catch(() => {});
+    }
+    await persistImport(lifecycle, null);
+    lifecycle.importOutcome = null;
+    publish({});
   }
 
   function saveExpense(lifecycle: Lifecycle, input: ExpenseInput, newKey: () => string) {
@@ -499,6 +584,8 @@ export function createAccountSession(
       ready: snapshot.account?.setupStatus === "COMPLETE",
       pendingExpense: mutationMarker(lifecycle.pendingWrite) ? null : lifecycle.pendingWrite,
       pendingMutation: mutationMarker(lifecycle.pendingWrite) ? lifecycle.pendingWrite : null,
+      pendingImport: lifecycle.pendingImport,
+      importOutcome: lifecycle.importOutcome,
       savingExpense: lifecycle.savingWrite,
       savingWrite: lifecycle.savingWrite,
       isWriteBusy: () => current !== lifecycle || lifecycle.savingWrite,
@@ -509,6 +596,33 @@ export function createAccountSession(
       saveMutation: (input: FinanceMutation, newKey: () => string, undoChangesActuals?: boolean) =>
         saveMutation(lifecycle, input, newKey, undoChangesActuals),
       reconcileMutation: (marker: PendingMutation) => reconcileWrite(lifecycle, marker),
+      timeZoneSettings: (signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.timeZoneSettings(token, lifecycle.abort.signal, signal), signal),
+      exportCsv: (month: string, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.exportCsv(month, token, lifecycle.abort.signal, signal), signal),
+      modifyCsvDraft: (action: Parameters<AccountApi["modifyCsvDraft"]>[0], draftId: string, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.modifyCsvDraft(action, draftId, token, lifecycle.abort.signal, signal), signal),
+      uploadCsvChunk: (draftId: string, kind: "file" | "decisions", position: number, bytes: Uint8Array, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.uploadCsvChunk(draftId, kind, position, bytes, token, lifecycle.abort.signal, signal), signal),
+      previewCsv: (input: CsvPreviewInput, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.previewCsv(input, token, lifecycle.abort.signal, signal), signal),
+      reviewCsv: (input: CsvReviewInput, signal?: AbortSignal) =>
+        financialRequest(lifecycle, (token) => api.reviewCsv(input, token, lifecycle.abort.signal, signal), signal),
+      confirmCsv: (input: CsvConfirmInput, key: string) => runImport(lifecycle, key, input),
+      reconcileCsv: (key: string) => runImport(lifecycle, key),
+      finishCsv: () => finishImport(lifecycle),
+      saveTimeZone: async (timeZone: string, revision: string) => {
+        try {
+          await financialRequest(lifecycle, (token) => api.saveTimeZone(timeZone, revision, token, lifecycle.abort.signal), undefined, true);
+        } catch (error) {
+          await refreshFinancialProfile(lifecycle).catch(() => {});
+          throw error;
+        }
+        // A profile request started before the write cannot establish the new clock.
+        const account = await refreshFinancialProfile(lifecycle);
+        if (account.timeZone !== timeZone) throw new AccountApiError("STALE_RECORD", 409);
+      },
+      refreshFinancialProfile: () => refreshFinancialProfile(lifecycle),
       plannedMonth: (query: MonthlyPlanQuery, signal?: AbortSignal) =>
         financialRequest(lifecycle, (token) => api.plannedMonth(query, token, lifecycle.abort.signal, signal), signal),
       planTemplates: (query: TemplateQuery, signal?: AbortSignal) =>
@@ -549,7 +663,9 @@ export function createAccountSession(
           return;
         }
         if (typeof credential === "string") startLifecycle(credential);
-        else startLifecycle(credential.refreshToken, "pendingExpense" in credential ? credential.pendingExpense : credential.pendingMutation);
+        else startLifecycle(credential.refreshToken,
+          ("pendingExpense" in credential ? credential.pendingExpense : "pendingMutation" in credential ? credential.pendingMutation : null) ?? null,
+          "pendingImport" in credential ? credential.pendingImport : null);
         publish({ phase: "session" });
         await revalidate();
       } catch {

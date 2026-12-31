@@ -277,6 +277,7 @@ const execute = mobileDatabaseDouble<MemoryDatabase>({
         row.consumedAt = date(second);
         return 1;
       }
+      case "deleteExpiredCsvDrafts": return 0;
       case "deleteExpiredChallenges": {
         step("cleanup.challenge.delete");
         assert.match(sql, /"id" = ANY\(\$1::text\[\]\) AND "expiresAt" <= \$2$/);

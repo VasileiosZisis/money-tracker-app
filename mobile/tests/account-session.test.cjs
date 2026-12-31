@@ -204,9 +204,10 @@ async function fixture(t, saved = null, overrides = {}) {
   let clock = now;
   const storage = {
     read: t.mock.fn(async () => saved),
-    write: t.mock.fn(async (value, pendingExpense, pendingMutation) => {
+    write: t.mock.fn(async (value, pendingExpense, pendingMutation, pendingImport) => {
       saved = pendingExpense ? { refreshToken: value, pendingExpense }
-        : pendingMutation ? { refreshToken: value, pendingMutation } : value;
+        : pendingMutation ? { refreshToken: value, pendingMutation }
+        : pendingImport ? { refreshToken: value, pendingImport } : value;
     }),
     clear: t.mock.fn(async () => { saved = null; }),
   };
@@ -234,6 +235,86 @@ test("the expense form keeps exact amount strings and validates account-local ca
   });
   const invalid = prepareExpense({ ...emptyExpense, amount: "0.001", localDate: "2026-02-29" }, "2026-01-01");
   assert.deepEqual(Object.keys(invalid.errors).sort(), ["amount", "categoryId", "localDate"]);
+});
+
+const importDraft = "ab1b84f6-22c8-4efa-b8f0-04e19d8055a0";
+const importInput = { draftId: importDraft, fileName: "fixture.csv", mimeType: "text/csv", mapping: {},
+  previewToken: "a".repeat(64), reviewToken: "b".repeat(64), previewAt: time(0) };
+const recordedImport = { status: "recorded", importedCount: 2, skippedDuplicateCount: 1,
+  createdCategoryCount: 1, createdSubcategoryCount: 2, importedMonth: "2026-01" };
+
+test("CSV recovery identity is durable before dispatch, survives response loss and remains until acknowledgment", async (t) => {
+  const first = await fixture(t);
+  first.api.confirmCsv = t.mock.fn(async (_input, key) => {
+    assert.deepEqual(first.saved().pendingImport, { key, draftId: importDraft });
+    assert.equal(JSON.stringify(first.saved()).includes(importInput.fileName), false);
+    throw new first.AccountApiError("NETWORK");
+  });
+  await first.session.start();
+  await first.session.signIn();
+  const initialScope = first.session.getFinancialScope();
+  assert.equal((await initialScope.confirmCsv(importInput, expenseKey)).status, "uncertain");
+  assert.equal((await initialScope.confirmCsv(importInput, expenseKey)).status, "busy");
+  assert.equal(first.api.confirmCsv.mock.callCount(), 1);
+
+  const second = await fixture(t, first.saved(), { api: { reconcileCsv: async () => recordedImport } });
+  await second.session.start();
+  const scope = second.session.getFinancialScope();
+  const queries = [["finance", "transactions"], ["finance", "dashboard", "month"], ["finance", "insights"], ["finance", "categories"]];
+  for (const key of queries) scope.cache.setQueryData(key, {});
+  assert.deepEqual(await scope.reconcileCsv(expenseKey), recordedImport);
+  assert.deepEqual(second.saved().pendingImport, { key: expenseKey, draftId: importDraft });
+  assert.ok(queries.every((key) => scope.cache.getQueryState(key).isInvalidated));
+
+  const third = await fixture(t, second.saved(), { api: { reconcileCsv: async () => recordedImport } });
+  await third.session.start();
+  assert.deepEqual(await third.session.getFinancialScope().reconcileCsv(expenseKey), recordedImport);
+  await third.session.getFinancialScope().finishCsv();
+  assert.equal(third.session.getFinancialScope().pendingImport, null);
+  assert.equal(typeof third.saved(), "string");
+});
+
+test("CSV storage failure prevents dispatch and closed recovery leaves financial caches current", async (t) => {
+  const first = await fixture(t);
+  first.api.confirmCsv = t.mock.fn(async () => recordedImport);
+  await first.session.start();
+  await first.session.signIn();
+  first.storage.write.mock.mockImplementation(async () => { throw new Error("Unavailable storage"); });
+  assert.equal((await first.session.getFinancialScope().confirmCsv(importInput, expenseKey)).status, "storage");
+  assert.equal(first.api.confirmCsv.mock.callCount(), 0);
+
+  const pendingImport = { key: expenseKey, draftId: importDraft };
+  const second = await fixture(t, { refreshToken: tokens("a").refreshToken, pendingImport }, { api: {
+    reconcileCsv: async () => ({ status: "closed" }), modifyCsvDraft: async (action, draftId) => {
+      assert.equal(action, "discard");
+      assert.equal(draftId, importDraft);
+    },
+  } });
+  await second.session.start();
+  const scope = second.session.getFinancialScope();
+  scope.cache.setQueryData(["finance", "dashboard"], {});
+  assert.deepEqual(await scope.reconcileCsv(expenseKey), { status: "closed" });
+  await scope.finishCsv();
+  assert.equal(scope.cache.getQueryState(["finance", "dashboard"]).isInvalidated, false);
+});
+
+test("time zone save refreshes the authoritative profile and discards a read from the previous clock", async (t) => {
+  const { session, api } = await fixture(t);
+  const oldRead = deferred();
+  api.dashboard = async () => oldRead.promise;
+  api.saveTimeZone = async () => {
+    api.me.mock.mockImplementation(async () => ({ ...profile("EUR", "Pacific/Kiritimati"), localDate: "2026-02-01", currentMonth: "2026-02" }));
+  };
+  await session.start();
+  await session.signIn();
+  const scope = session.getFinancialScope();
+  const discarded = assert.rejects(scope.dashboard(), /Session ended/);
+  scope.cache.setQueryData(["finance", "insights"], {});
+  await scope.saveTimeZone("Pacific/Kiritimati", time(0));
+  assert.equal(session.getFinancialScope().account.currentMonth, "2026-02");
+  assert.equal(scope.cache.getQueryState(["finance", "insights"]).isInvalidated, true);
+  oldRead.resolve({ month: "2026-01" });
+  await discarded;
 });
 
 test("Insights follows financial session reads and invalidates for actual and category writes", async (t) => {

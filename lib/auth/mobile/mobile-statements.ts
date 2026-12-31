@@ -3,14 +3,24 @@ import "server-only";
 import { financeMutationStatements } from "@/lib/server/finance-mutation-statements";
 import { dashboardStatements } from "@/lib/server/dashboard-statements";
 import { insightsStatements } from "@/lib/server/insights-statements";
+import { csvImportStatements } from "@/lib/server/csv-import-statements";
+import { csvRowsForMonth } from "@/lib/export/queries";
+import { updateAccountTimeZoneStatement } from "@/lib/server/account-time-zone-statement";
 
 const clock = "date_trunc('milliseconds', clock_timestamp())";
+const financialAccount = `
+  SELECT u."hasCompletedSetup", u."timeZone", u."currency"
+  FROM "MobileSession" s JOIN "User" u ON u."id" = s."userId"
+  WHERE s."id" = $1 AND u."id" = $2 AND s."accessTokenDigest" = $3
+    AND s."revokedAt" IS NULL AND s."accessExpiresAt" > ${clock} AND s."absoluteExpiresAt" > ${clock}
+`;
 
 // Only these statements can run through a mobile transaction callback.
 export const mobileStatements = {
   ...financeMutationStatements,
   ...dashboardStatements,
   ...insightsStatements,
+  ...csvImportStatements,
   clock: ["SELECT", `SELECT ${clock} AS "now"`],
   // Two-integer advisory keys are separate from the bigint transaction receipt keys.
   lockChallengeCapacity: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock(1128480084, 1)"],
@@ -59,12 +69,24 @@ export const mobileStatements = {
   `],
   readRefreshSessionId: ["SELECT", 'SELECT "sessionId" FROM "MobileRefreshCredential" WHERE "tokenDigest" = $1'],
   lockWriteKey: ["SELECT", "SELECT pg_catalog.pg_advisory_xact_lock($1::bigint)"],
-  lockFinancialAccount: ["SELECT", `
-    SELECT u."hasCompletedSetup", u."timeZone", u."currency"
-    FROM "MobileSession" s JOIN "User" u ON u."id" = s."userId"
-    WHERE s."id" = $1 AND u."id" = $2 AND s."accessTokenDigest" = $3
-      AND s."revokedAt" IS NULL AND s."accessExpiresAt" > ${clock} AND s."absoluteExpiresAt" > ${clock}
-    FOR SHARE OF s, u
+  lockFinancialAccount: ["SELECT", `${financialAccount} FOR SHARE OF s, u`],
+  lockFinancialAccountForUpdate: ["SELECT", `${financialAccount} FOR SHARE OF s FOR NO KEY UPDATE OF u`],
+  readTimeZoneRevision: ["SELECT", `
+    SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "revision" FROM "User" WHERE "id" = $1
+  `],
+  updateTimeZone: ["UPDATE", updateAccountTimeZoneStatement],
+  selectCsvExportRows: ["SELECT", `
+    WITH selected AS MATERIALIZED (
+      ${csvRowsForMonth} LIMIT 100001
+    ), bounds AS (
+      SELECT COUNT(*) AS count, SUM(32 + 2 * (octet_length("categoryName") +
+        octet_length(coalesce("subcategoryName", '')) + octet_length(coalesce("source", '')) +
+        octet_length(coalesce("note", '')))) AS bytes FROM selected
+    )
+    SELECT selected.*, false AS "oversized" FROM selected, bounds WHERE count <= 100000 AND bytes <= 64 * 1024 * 1024
+    UNION ALL SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true FROM bounds
+      WHERE count > 100000 OR bytes > 64 * 1024 * 1024
+    ORDER BY "localDate", "createdAt"
   `],
   readWriteReceipt: ["SELECT", `
     SELECT "requestDigest", "transactionId" FROM "MobileWriteReceipt"

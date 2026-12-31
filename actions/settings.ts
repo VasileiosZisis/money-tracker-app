@@ -8,26 +8,22 @@ import {
   type ActionResult,
 } from "@/lib/actions/result";
 import { getUserIdOrThrow } from "@/lib/auth/session";
-import { db } from "@/lib/db";
-import { timeZoneSchema } from "@/lib/validators/setup";
+import { updateWebAccountTimeZone, validateAccountTimeZone } from "@/lib/server/account-preferences";
 
 export async function updateAccountTimeZone(
   timeZone: string,
 ): Promise<ActionResult> {
   const userId = await getUserIdOrThrow();
-  const parsed = timeZoneSchema.safeParse(timeZone);
+  const parsed = validateAccountTimeZone(timeZone);
 
   if (!parsed.success) {
     return actionError(parsed.error.issues[0]?.message ?? "Invalid time zone.");
   }
 
   try {
-    const updated = await db.user.updateMany({
-      where: { id: userId },
-      data: { timeZone: parsed.data },
-    });
+    const updated = await updateWebAccountTimeZone(userId, parsed.data);
 
-    if (updated.count === 0) {
+    if (updated === 0) {
       return actionError("Account not found.");
     }
   } catch {
@@ -37,6 +33,7 @@ export async function updateAccountTimeZone(
   revalidatePath("/settings");
   revalidatePath("/dashboard");
   revalidatePath("/transactions");
+  revalidatePath("/planned");
   revalidatePath("/insights");
   return actionSuccess();
 }

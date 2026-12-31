@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState, useSync
 import { AppState, Platform } from "react-native";
 
 import { formatAccountDate } from "../finance/format";
+import { sweepCsvFiles } from "../finance/csv-files";
 import { createAccountApi } from "./account-api";
 import { createAccountSession, insightsQueryKey, type AccountSession } from "./account-session";
 import { requestGoogleIdToken } from "./google-sign-in";
@@ -51,8 +52,10 @@ export function useAccountGate(session: AccountSession) {
 
   useEffect(() => {
     void session.start();
+    void sweepCsvFiles().catch(() => {});
     const subscription = AppState.addEventListener("change", (status) => {
       if (status === "active") {
+        void sweepCsvFiles().catch(() => {});
         void session.revalidate().then(() => {
           const scope = session.getFinancialScope();
           if (scope?.ready) {
@@ -64,6 +67,10 @@ export function useAccountGate(session: AccountSession) {
     });
     return () => subscription.remove();
   }, [session]);
+
+  useEffect(() => {
+    if (state.account?.setupStatus !== "COMPLETE") void sweepCsvFiles().catch(() => {});
+  }, [state.account?.setupStatus, state.phase]);
 
   useEffect(() => {
     if (!state.accessExpiresAt) return;

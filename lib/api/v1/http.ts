@@ -12,6 +12,8 @@ const errors = {
   RECORD_NOT_FOUND: { status: 404, message: "The record is unavailable." },
   METHOD_NOT_ALLOWED: { status: 405, message: "The request method is unsupported." },
   REQUEST_TOO_LARGE: { status: 413, message: "The request body is too large." },
+  EXPORT_TOO_LARGE: { status: 422, message: "This month exceeds the mobile export size limit." },
+  CSV_IMPORT_CONFLICT: { status: 409, message: "This import confirmation key was already used or closed." },
   UNSUPPORTED_MEDIA_TYPE: { status: 415, message: "The request representation is unsupported." },
   VALIDATION_FAILED: { status: 422, message: "Check the highlighted fields." },
   IDEMPOTENCY_CONFLICT: { status: 409, message: "This submission key was already used for a different transaction." },

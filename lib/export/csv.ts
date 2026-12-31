@@ -1,10 +1,11 @@
 import { getUserIdOrThrow } from "@/lib/auth/session";
 import { getMonthRange } from "@/lib/dates/month";
 import { db } from "@/lib/db";
+import { csvRowsForMonth } from "./queries";
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function escapeCsvField(value: string): string {
+export function escapeCsvField(value: string): string {
   if (/[",\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
@@ -12,8 +13,16 @@ function escapeCsvField(value: string): string {
   return value;
 }
 
-function formatAmount(value: { toFixed: (digits: number) => string }): string {
-  return value.toFixed(2);
+export const csvHeader = "localDate,type,category,subcategory,amount,source,note";
+
+export type ExportCsvRow = {
+  localDate: string; type: string; categoryName: string; subcategoryName: string | null;
+  amount: string; source: string | null; note: string | null;
+};
+
+export function serializeCsvRow(row: ExportCsvRow) {
+  return [row.localDate, row.type, row.categoryName, row.subcategoryName ?? "", row.amount, row.source ?? "", row.note ?? ""]
+    .map(escapeCsvField).join(",");
 }
 
 export async function buildCsvForMonth(month: string): Promise<string> {
@@ -25,44 +34,6 @@ export async function buildCsvForMonth(month: string): Promise<string> {
 
   const { start, endExclusive } = getMonthRange(month);
 
-  const transactions = await db.transaction.findMany({
-    where: {
-      userId,
-      localDate: {
-        gte: start,
-        lt: endExclusive,
-      },
-    },
-    orderBy: [{ localDate: "asc" }, { createdAt: "asc" }],
-    include: {
-      category: {
-        select: {
-          name: true,
-        },
-      },
-      subcategory: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  });
-
-  const header = "localDate,type,category,subcategory,amount,source,note";
-
-  const rows = transactions.map((transaction) => {
-    const fields = [
-      transaction.localDate,
-      transaction.type,
-      transaction.category.name,
-      transaction.subcategory?.name ?? "",
-      formatAmount(transaction.amount),
-      transaction.source ?? "",
-      transaction.note ?? "",
-    ];
-
-    return fields.map((field) => escapeCsvField(String(field))).join(",");
-  });
-
-  return [header, ...rows].join("\n");
+  const transactions = await db.$queryRawUnsafe<ExportCsvRow[]>(csvRowsForMonth, userId, start, endExclusive);
+  return [csvHeader, ...transactions.map(serializeCsvRow)].join("\n");
 }

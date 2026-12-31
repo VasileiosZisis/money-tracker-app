@@ -4,6 +4,7 @@ import https from "node:https";
 import { cleanupExpiredMobileAuthRecords, mobileAuthCleanupLimits } from "@/lib/auth/mobile/cleanup-service";
 import { decodeMobileSecret } from "@/lib/auth/mobile/credentials";
 import { cleanupExpiredMobileRateLimits, mobileRateLimitCleanupBatchSize } from "@/lib/auth/mobile/rate-limit";
+import { cleanupCsvDrafts } from "@/lib/server/csv-import-draft";
 
 export const runtime = "nodejs";
 export const maxDuration = 36;
@@ -37,7 +38,8 @@ export async function POST(request: Request): Promise<Response> {
 
   const auth = await cleanupExpiredMobileAuthRecords("maintenance");
   const limiter = await cleanupExpiredMobileRateLimits("maintenance");
-  const databaseOk = auth.status === "cleaned" && limiter.status === "cleaned";
+  const csv = await cleanupCsvDrafts();
+  const databaseOk = auth.status === "cleaned" && limiter.status === "cleaned" && csv.status === "cleaned";
   const capacityPressure = databaseOk && (
     auth.challengesDeleted === mobileAuthCleanupLimits.challenges ||
     auth.challengesStored >= 400 ||
@@ -49,6 +51,7 @@ export async function POST(request: Request): Promise<Response> {
   console.info("Mobile maintenance batch", {
     authStatus: auth.status,
     limiterStatus: limiter.status,
+    csvStatus: csv.status,
     capacityPressure,
     challengesDeleted: auth.status === "cleaned" ? auth.challengesDeleted : null,
     challengesStored: auth.status === "cleaned" ? auth.challengesStored : null,
@@ -56,6 +59,7 @@ export async function POST(request: Request): Promise<Response> {
     refreshCredentialsDeleted: auth.status === "cleaned" ? auth.refreshCredentialsDeleted : null,
     bucketsDeleted: limiter.status === "cleaned" ? limiter.bucketsDeleted : null,
     bucketsStored: limiter.status === "cleaned" ? limiter.bucketsStored : null,
+    expiredCsvDraftsDeleted: csv.status === "cleaned" ? csv.draftsDeleted : null,
   });
 
   const healthy = databaseOk && !capacityPressure;

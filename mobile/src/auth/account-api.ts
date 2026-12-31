@@ -4,6 +4,7 @@ import type {
   PlanMutation, PlanStatus, Template, TemplateQuery,
 } from "./planning-contract";
 import { balanceRanges, type Adjustment, type AdjustmentInput, type BalanceRange } from "./dashboard-contract";
+import type { CsvConfirmInput, CsvFinalReview, CsvOutcome, CsvPreview, CsvPreviewInput, CsvReviewInput } from "./csv-contract";
 
 export type AccountPreferences = {
   currency: string;
@@ -13,6 +14,8 @@ export type AccountPreferences = {
   localDate: string | null;
   currentMonth: string | null;
 };
+
+export type TimeZoneSettings = { timeZone: string; revision: string; choices: string[] };
 
 export type TransactionType = "INCOME" | "EXPENSE";
 export type Subcategory = { id: string; name: string };
@@ -65,13 +68,14 @@ const errorCodes = [
   "GOOGLE_AUTH_FAILED", "WEB_ACCOUNT_REQUIRED", "UNAUTHENTICATED", "RATE_LIMITED", "TEMPORARILY_UNAVAILABLE",
   "SETUP_REQUIRED", "INVALID_CURSOR", "VALIDATION_FAILED", "IDEMPOTENCY_CONFLICT",
   "STALE_RECORD", "RECORD_NOT_FOUND", "INVALID_REQUEST",
+  "EXPORT_TOO_LARGE", "REQUEST_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "CSV_IMPORT_CONFLICT",
 ] as const;
 type ErrorCode = typeof errorCodes[number] | "NETWORK" | "INVALID_RESPONSE";
 
 export class AccountApiError extends Error {
   constructor(
     readonly code: ErrorCode, readonly status?: number, readonly retryAfterSeconds?: number,
-    readonly fieldErrors?: Partial<Record<keyof ExpenseInput | "name" | "transaction" | "renamed" | "added" | "removed" | "subcategoryNames" | "effectiveMonth" | "day", string>>,
+    readonly fieldErrors?: Partial<Record<keyof ExpenseInput | "name" | "transaction" | "renamed" | "added" | "removed" | "subcategoryNames" | "effectiveMonth" | "day" | "csv", string>>,
   ) {
     super(code);
   }
@@ -82,7 +86,7 @@ function expenseFields(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return messages;
   const fields = value as Record<string, unknown>;
   for (const field of ["type", "amount", "localDate", "categoryId", "subcategoryId", "source", "note",
-    "name", "transaction", "renamed", "added", "removed", "subcategoryNames", "effectiveMonth", "day"] as const) {
+    "name", "transaction", "renamed", "added", "removed", "subcategoryNames", "effectiveMonth", "day", "csv"] as const) {
     const list = fields[field];
     if (Array.isArray(list) && typeof list[0] === "string" && list[0].length <= 180) messages[field] = list[0];
   }
@@ -92,6 +96,19 @@ function expenseFields(value: unknown) {
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AccountApiError("INVALID_RESPONSE");
   return value as Record<string, unknown>;
+}
+
+function csvOutcome(value: unknown): CsvOutcome {
+  const { status, importedCount, skippedDuplicateCount, createdCategoryCount, createdSubcategoryCount, importedMonth } = object(value);
+  if (status === "closed") return { status };
+  const count = (input: unknown): input is number => typeof input === "number" && Number.isSafeInteger(input) && input >= 0 && input <= 10_000;
+  if (status !== "recorded" || !count(importedCount) || !count(skippedDuplicateCount) ||
+      !count(createdCategoryCount) || !count(createdSubcategoryCount) || importedCount + skippedDuplicateCount > 10_000 ||
+      !(importedCount === 0 ? importedMonth === null : typeof importedMonth === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(importedMonth))) {
+    throw new AccountApiError("INVALID_RESPONSE");
+  }
+  return { status, importedCount, skippedDuplicateCount, createdCategoryCount, createdSubcategoryCount,
+    importedMonth: importedMonth as string | null };
 }
 
 const isStringMatching = (value: unknown, pattern: RegExp): value is string =>
@@ -571,8 +588,9 @@ function withQuery(path: string, values: Readonly<Record<string, string | undefi
 }
 
 export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
-  async function request(path: string, signal?: AbortSignal, body?: Record<string, unknown>,
-    accessToken?: string, sessionSignal?: AbortSignal, idempotencyKey?: string, successStatus = 200, method = body ? "POST" : "GET") {
+  async function request(path: string, signal?: AbortSignal, body?: Record<string, unknown> | Uint8Array,
+    accessToken?: string, sessionSignal?: AbortSignal, idempotencyKey?: string, successStatus = 200, method = body ? "POST" : "GET",
+    format: "json" | "csv" = "json") {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted || sessionSignal?.aborted) abort();
@@ -583,14 +601,14 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
       const response = await fetchRequest(origin + "/api/v1/" + path, {
         method,
         headers: {
-          Accept: "application/json",
-          ...(body && { "Content-Type": "application/json" }),
+          Accept: format === "csv" ? "text/csv" : "application/json",
+          ...(body && { "Content-Type": body instanceof Uint8Array ? "application/octet-stream" : "application/json" }),
           ...(accessToken && { Authorization: "Bearer " + accessToken }),
           ...(idempotencyKey && { "Idempotency-Key": idempotencyKey }),
         },
         credentials: "omit",
         redirect: "error",
-        body: body && JSON.stringify(body),
+        body: body instanceof Uint8Array ? Uint8Array.from(body).buffer : body && JSON.stringify(body),
         signal: controller.signal,
       });
       if (response.status === 204) return null;
@@ -604,8 +622,27 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
           knownCode === "VALIDATION_FAILED" ? expenseFields(payload?.error?.fieldErrors) : undefined,
         );
       }
-      if (response.status !== successStatus || !/^application\/json\b/i.test(response.headers.get("Content-Type") ?? "")) {
+      const expectedFormat = format === "csv" ? /^text\/csv\b/i : /^application\/json\b/i;
+      if (response.status !== successStatus || !expectedFormat.test(response.headers.get("Content-Type") ?? "")) {
         throw new AccountApiError("INVALID_RESPONSE", response.status);
+      }
+      if (format === "csv") {
+        const reader = response.body?.getReader();
+        if (!reader) throw new AccountApiError("INVALID_RESPONSE");
+        const chunks: Uint8Array[] = [];
+        let length = 0;
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) return { chunks, length };
+            length += chunk.value.byteLength;
+            if (length > 64 * 1024 * 1024) {
+              void reader.cancel().catch(() => {});
+              throw new AccountApiError("EXPORT_TOO_LARGE");
+            }
+            chunks.push(chunk.value);
+          }
+        } finally { reader.releaseLock(); }
       }
       return object(await response.json()).data;
     } catch (error) {
@@ -706,6 +743,51 @@ export function createAccountApi(origin: string, fetchRequest: typeof fetch) {
     },
     async me(accessToken: string, signal: AbortSignal) {
       return preferences(await request("me", signal, undefined, accessToken));
+    },
+    async timeZoneSettings(token: string, sessionSignal: AbortSignal, signal?: AbortSignal): Promise<TimeZoneSettings> {
+      const { timeZone, revision, choices } = object(await request("settings/time-zone", signal, undefined, token, sessionSignal));
+      if (typeof timeZone !== "string" || !isInstant(revision) || typeof revision !== "string" ||
+          !Array.isArray(choices) || choices.length > 1_000 ||
+          !choices.every((choice) => typeof choice === "string" && choice.length < 100)) throw new AccountApiError("INVALID_RESPONSE");
+      return { timeZone, revision, choices };
+    },
+    async saveTimeZone(timeZone: string, revision: string, token: string, sessionSignal: AbortSignal) {
+      const result = object(await request("settings/time-zone", undefined, { timeZone, revision }, token, sessionSignal, undefined, 200, "PATCH"));
+      if (result.timeZone !== timeZone) throw new AccountApiError("INVALID_RESPONSE");
+    },
+    async exportCsv(month: string, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      return await request("settings/export?month=" + encodeURIComponent(month), signal, undefined, token,
+        sessionSignal, undefined, 200, "GET", "csv") as { chunks: Uint8Array[]; length: number } | null;
+    },
+    async modifyCsvDraft(action: "start" | "discard" | "clear_decisions", draftId: string, token: string,
+      sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const response = object(await request("settings/import", signal, { action, draftId }, token, sessionSignal));
+      if (response.accepted !== true) throw new AccountApiError("INVALID_RESPONSE");
+    },
+    async uploadCsvChunk(draftId: string, kind: "file" | "decisions", position: number, bytes: Uint8Array, token: string,
+      sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const params = new URLSearchParams({ draft: draftId, kind, position: String(position) });
+      const response = object(await request("settings/import?" + params, signal, bytes, token, sessionSignal, undefined, 200, "PUT"));
+      if (response.accepted !== true) throw new AccountApiError("INVALID_RESPONSE");
+    },
+    async previewCsv(input: CsvPreviewInput, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const response = object(await request("settings/import", signal, { action: "preview", ...input }, token, sessionSignal));
+      if (typeof response.previewAt !== "string" || typeof response.previewToken !== "string" ||
+          !Array.isArray(response.rows) || response.rows.length > 10_000 || !Array.isArray(response.detectedColumns) ||
+          !Array.isArray(response.categoryOptions) || !Array.isArray(response.categoriesToResolve)) throw new AccountApiError("INVALID_RESPONSE");
+      return response as CsvPreview;
+    },
+    async reviewCsv(input: CsvReviewInput, token: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
+      const response = object(await request("settings/import", signal, { action: "review", ...input }, token, sessionSignal));
+      if (typeof response.reviewToken !== "string" || !Number.isSafeInteger(response.rowCount) ||
+          !Array.isArray(response.categories) || !Array.isArray(response.subcategories)) throw new AccountApiError("INVALID_RESPONSE");
+      return response as CsvFinalReview;
+    },
+    async confirmCsv(input: CsvConfirmInput, key: string, token: string, sessionSignal: AbortSignal) {
+      return csvOutcome(await request("settings/import", undefined, { action: "confirm", ...input }, token, sessionSignal, key));
+    },
+    async reconcileCsv(key: string, token: string, sessionSignal: AbortSignal) {
+      return csvOutcome(await request("settings/import", undefined, { action: "reconcile" }, token, sessionSignal, key));
     },
     async dashboard(accessToken: string, sessionSignal: AbortSignal, signal?: AbortSignal) {
       return dashboard(await request("dashboard", signal, undefined, accessToken, sessionSignal));
