@@ -8,6 +8,11 @@ publication record accompanying this report gives the exact published tip.
 [Approved readiness plan](MOBILE_RELEASE_READINESS_PLAN.md) ·
 [Release-gate register](MOBILE_RELEASE_GATE_REGISTER.md)
 
+The owner accepted this checkpoint at `7ef55996e66d976f15d8709f9d097866cc668c47`
+and authorized the export warning, isolated R2 completion and preparation for
+R3. The next checkpoint records that work and its open gates.
+[R2 completion and R3 preparation](MOBILE_RELEASE_READINESS_R2.md)
+
 ## 1. Changes and regression evidence
 
 Web and native now use a tuple with field boundaries for the duplicate

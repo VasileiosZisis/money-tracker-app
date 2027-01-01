@@ -8,6 +8,8 @@ import { useFinance } from "@/finance/finance-context";
 import { adjacentMonth, formatPeriod } from "@/finance/format";
 import { saveCsvExport, shareCsvExport } from "./csv-files";
 
+const spreadsheetWarning = "Spreadsheet apps may treat some text as formulas or change dates, amounts and identifiers.";
+
 export function CsvExportSettingsCard() {
   const { scope, account } = useFinance();
   const [selected, setSelected] = useState<string>();
@@ -55,7 +57,7 @@ export function CsvExportSettingsCard() {
 
   function chooseDestination() {
     if (Platform.OS !== "android") { void exportMonth("share"); return; }
-    Alert.alert("Export CSV", `Transactions for ${formatPeriod(month)}`, [
+    Alert.alert("Export CSV", `Transactions for ${formatPeriod(month)}\n\n${spreadsheetWarning}`, [
       { text: "Cancel", style: "cancel" },
       { text: "Share CSV", onPress: () => void exportMonth("share") },
       { text: "Save to device", onPress: () => void exportMonth("save") },
@@ -72,7 +74,8 @@ export function CsvExportSettingsCard() {
           picker.open({ title: "Export month", selected: month, ordered: true,
             options: [...options].sort().reverse().map((id) => ({ id, label: formatPeriod(id) })), choose });
         }} />
-      <Action label="Export CSV" kind="primary" disabled={busy} onPress={chooseDestination} />
+      <Copy>{spreadsheetWarning}</Copy>
+      <Action label="Export CSV" kind="primary" disabled={busy} accessibilityHint={spreadsheetWarning} onPress={chooseDestination} />
       {busy && <Feedback text="Preparing CSV…" busy />}
       {!!message && <Feedback text={message} />}
       {picker.sheet}

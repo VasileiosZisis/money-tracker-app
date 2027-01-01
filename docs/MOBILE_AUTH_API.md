@@ -374,6 +374,12 @@ replay returns the original outcome and a changed or closed confirmation key
 returns `CSV_IMPORT_CONFLICT`. Reconciliation returns the committed outcome or
 seals an absent operation so delayed delivery cannot commit it.
 
+`MOBILE_CSV_CONFIRMATION_PAUSED=true` is a server-side admission control for
+native confirmation. After account and setup validation, new confirmations
+receive `TEMPORARILY_UNAVAILABLE`. Reconciliation retains the account-scoped
+recorded or closed contract. Operate the pause with compatible routing and
+drain according to the [containment runbook](MOBILE_CSV_ROLLBACK.md).
+
 Drafts expire after 30 minutes and are scoped to the user and native session.
 Applying the isolated development migration adds unlogged draft tables and
 one durable outcome table. Revocation, setup loss and confirmation remove

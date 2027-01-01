@@ -240,7 +240,10 @@ export default async function SettingsPage({
                       </Field>
                     </FieldGroup>
 
-                    <Button type="submit" className="w-full sm:w-fit">
+                    <p id="csv-export-warning" className="text-sm leading-6 text-foreground">
+                      Spreadsheet apps may treat some text as formulas or change dates, amounts and identifiers.
+                    </p>
+                    <Button type="submit" aria-describedby="csv-export-warning" className="w-full sm:w-fit">
                       <Download data-icon="inline-start" />
                       Download CSV
                     </Button>

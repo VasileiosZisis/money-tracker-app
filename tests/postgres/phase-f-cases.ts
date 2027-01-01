@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { NextRequest } from "next/server";
 import { PrismaClient } from "../../generated/prisma/client";
 
 import { bindWebFixture, mobileContext } from "./bridges";
 import type { RunCase } from "./cases";
 import { withFixture } from "./fixture";
-import { ownedPool } from "./owned-pool";
+import { gate, ownedPool } from "./owned-pool";
 import type { FixtureTarget } from "./target";
 
 export async function phaseFCases(target: FixtureTarget, run: RunCase) {
@@ -52,7 +53,8 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
     }), 45_000);
   process.stdout.write(`Phase F feasibility: ${bytes} transaction parameter bytes, ${Math.round(elapsed)} ms for acquire, execute and commit.\n`);
 
-  const settings = { MOBILE_AUTH_API_ENABLED: "true", MOBILE_RATE_LIMIT_KEY_SECRET: randomBytes(32).toString("base64url"),
+  const settings = { MOBILE_AUTH_API_ENABLED: "true", MOBILE_CSV_CONFIRMATION_PAUSED: "false",
+    MOBILE_RATE_LIMIT_KEY_SECRET: randomBytes(32).toString("base64url"),
     NEXTAUTH_SECRET: randomBytes(32).toString("base64url"), VERCEL: "1", VERCEL_ENV: "preview" };
   const previous = Object.fromEntries(Object.keys(settings).map((name) => [name, process.env[name]]));
   Object.assign(process.env, settings);
@@ -66,6 +68,7 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
         const timeZoneRoute = await import("../../app/api/v1/settings/time-zone/route");
         const webPreview = await import("../../app/api/import/preview/route");
         const webConfirm = await import("../../app/api/import/confirm/route");
+        const webExport = await import("../../app/(app)/settings/export/download/route");
         const { buildCsvForMonth, csvHeader, serializeCsvRow } = await import("../../lib/export/csv");
         const { parseCsvText } = await import("../../lib/import/csv");
         const { createMobileToken, digestMobileToken } = await import("../../lib/auth/mobile/credentials");
@@ -198,19 +201,26 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
           assert.equal((await command(owner.token, "confirm", { ...confirmation, reviewToken: "1".repeat(64) }, key)).status, 409);
           assert.equal((await (await command(other.token, "reconcile", {}, key)).json()).data.status, "closed");
 
-          const formulaValues = ["=1+1", "+1", "-1", "@SUM(1)", "  =1", "\t+1", "\r-1", "\u0001@SUM(1)"];
+          const formulaValues = ["=1+1", "+1", "-1", "@SUM(1)", "  =1", "\t+1", "\r-1", "\u0001@SUM(1) café 界"];
           await prisma.transaction.createMany({ data: formulaValues.map((source) => ({ userId: owner.userId, type: "EXPENSE",
             localDate: "2026-02-27", categoryId: category.id, amount: "0.01", source, note: source })) });
           const exported = await execute(exportRoute.GET, new Request("https://fixture.invalid/api/v1/settings/export?month=2026-02",
             { headers: { authorization: `Bearer ${owner.token}` } }));
           assert.equal(exported.status, 200);
-          const content = await exported.text();
+          const bytes = Buffer.from(await exported.arrayBuffer());
+          const content = bytes.toString("utf8");
           assert.equal(content, await buildCsvForMonth("2026-02"));
-          const exportedRows = parseCsvText(content).rows;
+          const downloaded = await webExport.GET(new NextRequest("https://fixture.invalid/settings/export/download?month=2026-02"));
+          assert.equal(downloaded.status, 200);
+          assert.equal(downloaded.headers.get("content-disposition"), 'attachment; filename="transactions-2026-02.csv"');
+          assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), bytes);
+          const { headers, rows: exportedRows } = parseCsvText(content);
+          assert.deepEqual(headers, ["localDate", "type", "category", "subcategory", "amount", "source", "note"]);
           assert.equal(exportedRows.length, 9);
           assert.ok(exportedRows.every(({ values }) => values[0].startsWith("2026-02-")));
           assert.deepEqual(exportedRows.slice(0, formulaValues.length).map(({ values }) => values.slice(5)),
             formulaValues.map((value) => [value, value]));
+          assert.deepEqual(exportedRows.at(-1)?.values, ["2026-02-28", "EXPENSE", "Fixture", "Lunch", "999999999999.99", "=1+1", 'Comma, newline\nand "quotes"']);
           const empty = await execute(exportRoute.GET, new Request("https://fixture.invalid/api/v1/settings/export?month=2026-02",
             { headers: { authorization: `Bearer ${other.token}` } }));
           assert.equal(empty.status, 204);
@@ -326,6 +336,48 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
           assert.deepEqual((await (await command(owner.token, "reconcile", {}, interruptedKey)).json()).data, recovered);
           assert.deepEqual((await (await command(owner.token, "confirm", interrupted, interruptedKey)).json()).data, recovered);
           assert.equal(await prisma.transaction.count({ where: { userId: owner.userId, localDate: "2026-03-08" } }), rows.length);
+
+          const rollback = await account();
+          await prisma.category.create({ data: { userId: rollback.userId, type: "EXPENSE", name: "Fixture" } });
+          const previouslySaved = await stage(rollback.token, inputFor("2026-03-08"));
+          const previouslySavedKey = randomUUID();
+          assert.deepEqual((await (await command(rollback.token, "confirm", previouslySaved, previouslySavedKey)).json()).data, recovered);
+          const paused = await stage(rollback.token, inputFor("2026-03-09"));
+          const pausedKey = randomUUID();
+          try {
+            process.env.MOBILE_CSV_CONFIRMATION_PAUSED = "true";
+            const blocked = await command(rollback.token, "confirm", paused, pausedKey);
+            assert.equal(blocked.status, 503);
+            assert.equal((await blocked.json()).error.code, "TEMPORARILY_UNAVAILABLE");
+            assert.equal((await command(incomplete.token, "confirm", paused, pausedKey)).status, 403);
+            assert.equal(await prisma.mobileImportOutcome.count({ where: { userId: rollback.userId } }), 1);
+            assert.equal(await prisma.transaction.count({ where: { userId: rollback.userId, localDate: "2026-03-09" } }), 0);
+            assert.deepEqual((await (await command(rollback.token, "reconcile", {}, previouslySavedKey)).json()).data, recovered);
+            assert.deepEqual((await (await command(rollback.token, "reconcile", {}, pausedKey)).json()).data, { status: "closed" });
+          } finally {
+            process.env.MOBILE_CSV_CONFIRMATION_PAUSED = "false";
+          }
+          assert.equal((await command(rollback.token, "confirm", paused, pausedKey)).status, 409);
+          assert.equal(await prisma.transaction.count({ where: { userId: rollback.userId, localDate: "2026-03-09" } }), 0);
+
+          const beforeOperationLock = gate();
+          const delayed = await ownedPool(fixture, { query: async (sql, _pid, forward) => {
+            if (sql === "SELECT pg_catalog.pg_advisory_xact_lock($1::bigint)") await beforeOperationLock.wait();
+            return forward();
+          } });
+          const delayedKey = randomUUID();
+          const admitted = command(rollback.token, "confirm", paused, delayedKey, delayed);
+          try {
+            const reachedLock = await Promise.race([beforeOperationLock.entered.then(() => true), admitted.then(() => false)]);
+            assert.equal(reachedLock, true);
+            process.env.MOBILE_CSV_CONFIRMATION_PAUSED = "true";
+            assert.deepEqual((await (await command(rollback.token, "reconcile", {}, delayedKey)).json()).data, { status: "closed" });
+          } finally {
+            beforeOperationLock.open();
+            process.env.MOBILE_CSV_CONFIRMATION_PAUSED = "false";
+          }
+          assert.equal((await admitted).status, 409);
+          assert.equal(await prisma.transaction.count({ where: { userId: rollback.userId, localDate: "2026-03-09" } }), 0);
 
           const failing = await stage(other.token, "date,type,category,amount,subcategory\n2026-02-28,EXPENSE,Rollback,5.00,Trial\n",
             (input) => [{ key: input.categoriesToResolve[0].key, action: "create", createName: "Rollback" }]);

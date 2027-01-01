@@ -482,6 +482,9 @@ Rules:
 - Export includes only the authenticated user's records.
 - Exported transaction data includes date, type, category, amount, source, and
   note, with additional supported classification fields where applicable.
+- The lossless export preserves literal text and exact amounts for re-import.
+  Web and native Settings show “Spreadsheet apps may treat some text as formulas
+  or change dates, amounts and identifiers.” before download, save, or share.
 
 ### Planned Items Workspace
 

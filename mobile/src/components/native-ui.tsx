@@ -82,9 +82,9 @@ export function Card({ title, children, inset, trailing, compact, stackHeader }:
   </View>;
 }
 
-export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, icon, fieldLabel, labelAlign, integrated, compactValue }: {
+export function Action({ label, onPress, kind = "secondary", disabled, selected, controlRef, accessibilityLabel, accessibilityHint, icon, fieldLabel, labelAlign, integrated, compactValue }: {
   label: string; onPress: () => void; kind?: "primary" | "secondary" | "danger" | "text" | "icon" | "selector" | "sheetRow" | "navigation"; disabled?: boolean;
-  selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string;
+  selected?: boolean; controlRef?: (view: NativeView | null) => void; accessibilityLabel?: string; accessibilityHint?: string;
   icon?: IconName; fieldLabel?: string; labelAlign?: "left" | "center"; integrated?: boolean;
   compactValue?: { status?: string };
 }) {
@@ -121,7 +121,8 @@ export function Action({ label, onPress, kind = "secondary", disabled, selected,
   const action = <Pressable ref={(view) => {
     target.current = view;
     controlRef?.(view);
-  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, spokenValue].join(", ") : spokenValue)} accessibilityState={{ disabled, selected }} disabled={disabled}
+  }} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (fieldLabel ? [fieldLabel, spokenValue].join(", ") : spokenValue)}
+    accessibilityHint={accessibilityHint} accessibilityState={{ disabled, selected }} disabled={disabled}
     onPress={() => { focus?.remember(target.current); onPress(); }} style={({ pressed }) => [
       compactSelector ? styles.compactSelectorTarget : [styles.action, surface, row && styles.selector, stacked && { flexWrap: "wrap" }],
       { opacity: disabled ? 0.46 : pressed ? 0.72 : 1, alignSelf: kind === "text" || kind === "icon" ? "flex-start" : undefined },

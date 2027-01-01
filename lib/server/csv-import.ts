@@ -201,8 +201,11 @@ export async function confirmCsvImport(auth: CsvIdentity, key: string, input: Cs
   const replay = (receipt: OutcomeRow) => receipt.requestDigest && timingSafeEqual(receipt.requestDigest, digest)
     ? { status: "recorded" as const, data: outcome(receipt) } : conflict;
 
-  const before = await readMobileFinanceWithAccount(identity, accessDigest, async (tx) => ({ status: "read" as const,
-    receipt: await readOutcome(tx, userId, key) }));
+  const before = await readMobileFinanceWithAccount(identity, accessDigest, async (tx) => {
+    // Reconciliation can still return a recorded outcome or close an unused key.
+    if (process.env.MOBILE_CSV_CONFIRMATION_PAUSED === "true") return { status: "unavailable" as const };
+    return { status: "read" as const, receipt: await readOutcome(tx, userId, key) };
+  });
   if (before.status !== "read") return before;
   if (before.receipt) return replay(before.receipt);
 

@@ -1,7 +1,8 @@
 # CashContour Release Readiness and Hardening
 
-**Status** · Approved with amendments for R1 and independent isolated R2
-work. The accepted development baseline is
+**Status** · The owner accepted R1 and the initial isolated R2 evidence at
+`7ef55996e66d976f15d8709f9d097866cc668c47`. The current authorization covers
+isolated R2 completion and preparation for R3. The accepted A–F baseline is
 `mobile-dev` at `3011a01b7a04d957f7599f287355983f8acb9f9b`. The owner passed
 all six Phase F checks and accepted Phases A–F. This plan defines the work
 and evidence needed to assess a release candidate. Implementation, production
@@ -15,7 +16,7 @@ Android pilot and existing web workspace remain the compatibility baseline.
 
 | Decision | Proposed approach |
 | --- | --- |
-| CSV spreadsheet mitigation | Retain lossless CSV. Evaluate the working labels **CSV — Lossless** and **CSV — Spreadsheet viewing**. Present the proposed name, default placement, supported viewers, warning copy, limitations, transformations and rendered web/native interaction before implementing another export. |
+| CSV spreadsheet mitigation | Keep lossless CSV as the only current export. The owner approved a visible, accessible warning on web and native before download, save, or share. Spreadsheet viewing and other formats are deferred. |
 | CSV duplicate comparison | Implement unambiguous comparison of existing fields on web and native. Preserve the current confirmation window, multiplicity, normalization and operation identity. |
 | Candidate scope | Qualify the exact backend, private web, signed Android and signed iOS builds against isolated fixtures. Keep the existing owner-only audience. Approve the signing method, device access and any spend separately. Public submission and identity-provider changes are separate decisions. |
 | Performance and operational budgets | Approve the final device and hosted targets after the baseline measurements. Approve migration lock and statement budgets, a restore window, recovery objectives, operator responsibilities and rollout observation windows before scheduling any live activity. |
@@ -34,11 +35,9 @@ Decimal amounts and literal round-trip behavior.
 [Phase F assessment](MOBILE_PHASE_F_PLAN.md#csv-spreadsheet-behavior) ·
 [OWASP CSV Injection](https://community.owasp.org/attacks/CSV_Injection)
 
-- Compare a clear warning on the current export with an additional,
-  explicitly selected spreadsheet-viewing export. The additional option is the
-  proposal if the supported viewer tests pass. A typed spreadsheet format
-  may be evaluated separately if CSV behavior is unreliable. It changes the
-  format and dependency scope and needs its own product approval.
+- Show “Spreadsheet apps may treat some text as formulas or change dates,
+  amounts and identifiers.” by the existing export controls. Preserve platform
+  save, share and cancellation. Any additional format needs its own approval.
 - Test the supported applications and versions with fictional text across
   every user-entered textual column. Include leading equals, plus, minus,
   at signs, whitespace and control characters, Unicode variants supported
@@ -57,11 +56,9 @@ Decimal amounts and literal round-trip behavior.
 
 ### Duplicate and operation identity
 
-Web and native currently join resolved transaction fields with a literal
-pipe. Different Source and Note pairs can thus have the same comparison
-key. Replace the joined representation with a field-by-field
-comparison or unambiguous tuple whose types, ordering and text equality
-agree on both transports. Match the accepted two-decimal normalization,
+Before R1, web and native joined resolved transaction fields with a literal
+pipe. R1 replaced that comparison with an unambiguous tuple on both transports.
+Match the accepted two-decimal normalization,
 null-to-empty handling and account and date scope. Preserve the quantity
 comparison against matching ledger entries in the current window.
 [Phase F duplicate finding](MOBILE_PHASE_F_VERIFICATION.md#confirmed-isolated-postgresql-evidence)
@@ -247,9 +244,9 @@ new run closes. Preserve the documented precision and percentage behavior.
 | R4 — Deployment readiness | After applicable approvals, qualify the protected deployment, migration and rollback sequence, hosted performance, ingress and maintenance under approved budgets and observation windows. |
 | R5 — Final owner release-readiness review | Supply the exact candidate, evidence, remaining risks and recommendation. Stop for the owner's release decision. |
 
-These are execution checkpoints within the accepted product scope. Stop at
-the initial hardening review after R1 and independently executable isolated
-R2 work. Provide reasons, alternatives, risks, estimated cost where relevant
+These are execution checkpoints within the accepted product scope. The owner
+accepted the initial checkpoint. Stop after isolated R2 completion and R3 plan
+preparation for the next owner review. Provide reasons, alternatives, risks, estimated cost where relevant
 and a recommendation for each remaining approval. Qualify against numeric
 budgets only after the owner reviews measured baselines and proposed
 thresholds, migration budgets, restore objectives, responsibilities and rollout
