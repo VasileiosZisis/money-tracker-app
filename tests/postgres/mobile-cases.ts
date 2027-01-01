@@ -14,7 +14,8 @@ const secret = Buffer.alloc(32, 37).toString("base64url");
 const challengeDay = 86_400_000;
 
 async function resetMobile(fixture: Fixture) {
-  await fixture.observer.query('TRUNCATE "MobileAuthChallenge", "MobileRefreshCredential", "MobileSession", "MobileRateLimitBucket"');
+  await fixture.observer.query(`TRUNCATE "MobileAuthChallenge", "MobileRefreshCredential", "MobileSession",
+    "MobileImportDraft", "MobileImportChunk", "MobileRateLimitBucket"`);
   await fixture.observer.query('UPDATE "MobileRateLimitCapacity" SET "bucketCount" = 0 WHERE "id" = 1');
 }
 

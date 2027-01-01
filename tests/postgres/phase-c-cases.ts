@@ -54,6 +54,7 @@ export async function phaseCCases(target: FixtureTarget, run: RunCase) {
         const adjustments = await import("../../lib/api/v1/balance-adjustments");
         const { financeReconcile } = await import("../../lib/api/v1/finance-records");
         const { loadDashboardMonthData, loadDashboardTotalBalanceData, webDashboardReader } = await import("../../lib/server/dashboard-reads");
+        const { financeMutationStatements } = await import("../../lib/server/finance-mutation-statements");
         const webAdjustment = await import("../../actions/balance-adjustments");
         const date = "2026-12-22";
         const month = "2026-12";
@@ -61,8 +62,15 @@ export async function phaseCCases(target: FixtureTarget, run: RunCase) {
         type QueryHook = NonNullable<NonNullable<Parameters<typeof ownedPool>[1]>["query"]>;
         const fixedClock: QueryHook = async (sql, _pid, forward) => {
           const result = await forward();
-          return /^SELECT date_trunc\('milliseconds', clock_timestamp\(\)\) AS "now"$/.test(sql.trim())
-            ? { ...result, rows: [{ now: fixtureNow }] } : result;
+          if (/^SELECT date_trunc\('milliseconds', clock_timestamp\(\)\) AS "now"$/.test(sql.trim()) ||
+            sql.trim() === financeMutationStatements.readBalanceAdjustmentClock[1].trim()) {
+            const rows = result.rows.map((row) => {
+              assert.ok(row && typeof row === "object");
+              return { ...row, now: fixtureNow };
+            });
+            return { ...result, rows };
+          }
+          return result;
         };
         const owned = await ownedPool(fixture, { query: fixedClock });
         async function account(id: string, setup = true) {

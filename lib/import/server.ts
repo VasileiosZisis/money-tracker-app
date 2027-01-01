@@ -38,7 +38,8 @@ function buildDuplicateRowKey(row: {
   source?: string | null;
   note?: string | null;
 }) {
-  return [
+  // Keep the field boundaries, including literal pipes in Source and Note.
+  return JSON.stringify([
     row.type,
     row.localDate,
     row.amount.toFixed(2),
@@ -46,7 +47,7 @@ function buildDuplicateRowKey(row: {
     row.subcategoryId ?? "",
     row.source ?? "",
     row.note ?? "",
-  ].join("|");
+  ]);
 }
 
 function assertCsvFile(file: FormDataEntryValue | null) {

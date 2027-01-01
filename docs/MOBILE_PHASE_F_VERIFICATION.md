@@ -1,6 +1,7 @@
 # Phase F Settings and CSV verification
 
-**Status** · Development candidate for owner review. The exact starting
+**Status** · Accepted by the owner at
+`3011a01b7a04d957f7599f287355983f8acb9f9b`. The exact starting
 revision is the owner-accepted `mobile-dev` commit
 `fdfea859d45af5afcbb4ed8b619c0aea78c5738b`. Implementation and regression
 coverage are at `833e2b684c5b49116757dd6234439ea780997648`. The published
@@ -178,3 +179,19 @@ E4’s unobserved live midnight and deliberate network interruption checks.
 Physical TalkBack and VoiceOver, signed physical iOS, optimized signed-release
 timings, dependency advisories, ingress, fresh EAS archive inspection and
 production release remain separate verification or authorization gates.
+
+## Formal owner acceptance
+
+The owner formally accepted Phase F and the consolidated native feature
+parity programme (Phases A–F) on `mobile-dev` at
+`3011a01b7a04d957f7599f287355983f8acb9f9b`. The owner reported that all six
+focused Phase F checks passed. This is the owner result for the six checks
+as a set. The independent evidence and its platform-specific limits remain
+as recorded above.
+
+All documented limitations, outstanding observations and release
+verification gates carry forward. The owner subsequently approved R1 and
+independently executable isolated R2 work under the amended
+[Release Readiness and Hardening plan](MOBILE_RELEASE_READINESS_PLAN.md).
+Signed platform and hosted qualification, and production release, retain
+their separate approval requirements.

@@ -298,6 +298,30 @@ test("CSV storage failure prevents dispatch and closed recovery leaves financial
   assert.equal(scope.cache.getQueryState(["finance", "dashboard"]).isInvalidated, false);
 });
 
+test("a missing CSV recovery endpoint keeps the operation pending through restart", async (t) => {
+  const pendingImport = { key: expenseKey, draftId: importDraft };
+  const prior = await fixture(t, { refreshToken: tokens("a").refreshToken, pendingImport });
+  prior.api.reconcileCsv = t.mock.fn(async () => { throw new prior.AccountApiError("NOT_FOUND"); });
+  prior.api.confirmCsv = t.mock.fn(async () => recordedImport);
+  await prior.session.start();
+  const unavailable = prior.session.getFinancialScope();
+  assert.equal((await unavailable.reconcileCsv(expenseKey)).status, "uncertain");
+  await unavailable.finishCsv();
+  assert.deepEqual(prior.saved().pendingImport, pendingImport);
+  assert.equal((await unavailable.confirmCsv(importInput, "different-operation")).status, "busy");
+  assert.equal(prior.api.confirmCsv.mock.callCount(), 0);
+
+  const restored = await fixture(t, prior.saved(), { api: { reconcileCsv: async (key) => {
+    assert.equal(key, expenseKey);
+    return recordedImport;
+  } } });
+  await restored.session.start();
+  const compatible = restored.session.getFinancialScope();
+  assert.deepEqual(await compatible.reconcileCsv(expenseKey), recordedImport);
+  await compatible.finishCsv();
+  assert.equal(restored.session.getFinancialScope().pendingImport, null);
+});
+
 test("time zone save refreshes the authoritative profile and discards a read from the previous clock", async (t) => {
   const { session, api } = await fixture(t);
   const oldRead = deferred();

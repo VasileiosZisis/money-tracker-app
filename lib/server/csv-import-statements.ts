@@ -70,13 +70,13 @@ export const csvImportStatements = {
   `],
   insertCsvTransactions: ["SELECT", `
     WITH input AS MATERIALIZED (
-      SELECT data.*, concat_ws('|', type, "localDate", amount, "categoryId", coalesce("tagId", ''),
-        coalesce(source, ''), coalesce(note, '')) AS duplicate_key
+      SELECT data.*, json_build_array(type, "localDate", amount, "categoryId", coalesce("tagId", ''),
+        coalesce(source, ''), coalesce(note, ''))::text COLLATE "C" AS duplicate_key
       FROM jsonb_to_recordset($2::jsonb) AS data(id text, "rowNumber" integer, type text, amount text,
         "localDate" text, "categoryId" text, "tagId" text, source text, note text)
     ), recent AS (
-      SELECT concat_ws('|', t."type"::text, t."localDate", t."amount"::text, t."categoryId", coalesce(t."tagId", ''),
-        coalesce(t."source", ''), coalesce(t."note", '')) AS duplicate_key
+      SELECT json_build_array(t."type"::text, t."localDate", t."amount"::text, t."categoryId", coalesce(t."tagId", ''),
+        coalesce(t."source", ''), coalesce(t."note", ''))::text COLLATE "C" AS duplicate_key
       FROM "Transaction" t JOIN (SELECT DISTINCT "localDate" FROM input) d ON d."localDate" = t."localDate"
       WHERE t."userId" = $1 AND t."createdAt" >= $3::timestamp
     ), existing AS (

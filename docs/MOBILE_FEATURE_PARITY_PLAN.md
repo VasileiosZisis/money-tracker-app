@@ -1,6 +1,10 @@
 # CashContour Native Feature Parity
 
-**Status** — Active native parity plan. The Android MVP and owner-only production
+**Status** — Phases A–F accepted at
+`3011a01b7a04d957f7599f287355983f8acb9f9b`. All six focused Phase F owner
+checks passed. The owner approved the initial work in the
+[Release Readiness and Hardening plan](MOBILE_RELEASE_READINESS_PLAN.md).
+The Android MVP and owner-only production
 pilot completed on December 6, 2026. The owner approved the consolidated
 [Native Mobile Design Specification](MOBILE_DESIGN_SPEC.md) on December 10, 2026.
 After physical Android review of `d833ea0`, the owner approved the consolidated
@@ -273,10 +277,11 @@ and screen readers.
 
 ### F — Settings, CSV, and final usability
 
-**Status** — The owner authorized development from the accepted Phase E tip.
-The development candidate is ready for owner review.
+**Status** — The owner formally accepted Phase F and the consolidated native
+parity programme at `3011a01b7a04d957f7599f287355983f8acb9f9b`. All six
+focused owner checks passed. Release verification gates remain open.
 [Phase F implementation plan](MOBILE_PHASE_F_PLAN.md) ·
-[Phase F verification and owner checklist](MOBILE_PHASE_F_VERIFICATION.md)
+[Phase F verification and formal acceptance](MOBILE_PHASE_F_VERIFICATION.md#formal-owner-acceptance)
 
 Complete account time-zone editing, CSV preview/confirm and scoped export.
 Review onboarding handoff improvements, appearance settings, and consistency

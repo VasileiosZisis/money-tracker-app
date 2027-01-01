@@ -22,11 +22,12 @@ verified. The native API remains restricted to the approved owner.
 [MVP decisions and verification](MOBILE_IMPLEMENTATION_PLAN.md) ·
 [Production acceptance](DEPLOYMENT.md#december-6-2026-acceptance)
 
-The [native feature-parity plan](MOBILE_FEATURE_PARITY_PLAN.md) defines the next
-phase. Select each development milestone after reviewing its scope and design.
-Physical signed iOS verification remains a release gate. Public distribution
-on either platform remains a separate future milestone with its own store,
-privacy, and account requirements.
+The owner accepted the [native feature-parity programme](MOBILE_FEATURE_PARITY_PLAN.md)
+at `3011a01b7a04d957f7599f287355983f8acb9f9b` and authorized initial
+work under the [Release Readiness and Hardening plan](MOBILE_RELEASE_READINESS_PLAN.md).
+Physical signed iOS verification remains a release gate.
+Public distribution on either platform remains a separate future milestone
+with its own store, privacy, and account requirements.
 
 ## Prioritized maintenance
 

@@ -470,7 +470,10 @@ Rules:
 - Unknown categories can be mapped or created before confirmation.
 - Imported rows become normal transactions.
 - Import does not overwrite existing transactions.
-- Duplicate prevention is limited to the current confirmation flow.
+- Duplicate prevention is limited to the current confirmation flow. Web
+  and native count exact field matches from the preview onward. Distinct
+  Source and Note values can contain literal pipes and are compared
+  separately. A deliberately new import can record identical transactions.
 - No fuzzy historical deduplication is performed.
 
 ### CSV Export
@@ -855,15 +858,16 @@ shared server calculations. The owner accepted consolidated Phase E at
 `fdfea859d45af5afcbb4ed8b619c0aea78c5738b` after six focused E4 checks.
 [Phase E verification and acceptance](MOBILE_PHASE_E4_VERIFICATION.md#formal-owner-acceptance)
 
-### Native Phase F development milestone
+### Native Phase F development acceptance
 
 The Phase F development work brings account time-zone editing, device
 appearance, CSV import and selected-month export to native Settings. Users
 review columns and classifications before confirming CSV import. They can
 verify an interrupted confirmation from Settings. The selected-month export
-offers platform save or share and retains the web CSV format. Owner
-acceptance and production release are separate decisions.
-[Phase F plan](MOBILE_PHASE_F_PLAN.md)
+offers platform save or share and retains the web CSV format. The owner
+accepted Phase F and consolidated native parity (Phases A–F) at
+`3011a01b7a04d957f7599f287355983f8acb9f9b` after six focused checks.
+[Phase F verification and acceptance](MOBILE_PHASE_F_VERIFICATION.md#formal-owner-acceptance)
 
 ## Open Roadmap
 

@@ -65,7 +65,8 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
         const exportRoute = await import("../../app/api/v1/settings/export/route");
         const timeZoneRoute = await import("../../app/api/v1/settings/time-zone/route");
         const webPreview = await import("../../app/api/import/preview/route");
-        const { buildCsvForMonth } = await import("../../lib/export/csv");
+        const webConfirm = await import("../../app/api/import/confirm/route");
+        const { buildCsvForMonth, csvHeader, serializeCsvRow } = await import("../../lib/export/csv");
         const { parseCsvText } = await import("../../lib/import/csv");
         const { createMobileToken, digestMobileToken } = await import("../../lib/auth/mobile/credentials");
         const ids: string[] = [];
@@ -116,6 +117,27 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
           assert.equal(reviewed.status, 200);
           const { data: review } = await reviewed.json();
           return { ...reviewFields, reviewToken: review.reviewToken };
+        }
+
+        async function stageWeb(contents: string) {
+          const form = new FormData();
+          form.set("file", new File([contents], "phase-f.csv", { type: "text/csv" }));
+          const preview = await webPreview.POST(new Request("https://fixture.invalid/api/import/preview", { method: "POST", body: form }));
+          assert.equal(preview.status, 200);
+          const { data } = await preview.json();
+          return {
+            previewAt: data.previewGeneratedAt as string,
+            async confirm() {
+              const response = await webConfirm.POST(new Request("https://fixture.invalid/api/import/confirm", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ previewGeneratedAt: data.previewGeneratedAt, confirmationToken: data.confirmationToken,
+                  rows: data.rowsForConfirmation, categoryResolutions: [] }),
+              }));
+              assert.equal(response.status, 200);
+              return (await response.json()).data;
+            },
+          };
         }
 
         try {
@@ -227,6 +249,83 @@ export async function phaseFCases(target: FixtureTarget, run: RunCase) {
           assert.deepEqual((await repeated.json()).data, { status: "recorded", importedCount: 3, skippedDuplicateCount: 0,
             createdCategoryCount: 0, createdSubcategoryCount: 0, importedMonth: "2026-03" });
           assert.equal(await prisma.transaction.count({ where: { userId: owner.userId, localDate: "2026-03-02" } }), 6);
+
+          // Two distinct pairs used to produce the same pipe-separated key.
+          const recent = { source: "Market|North", note: "Desk" };
+          const distinct = { source: "Market", note: "North|Desk" };
+          const quotedNote = 'Comma, newline\nand "quotes"';
+          const accented = { source: "Référence", note: quotedNote };
+          const decomposed = { source: "Re\u0301fe\u0301rence", note: quotedNote };
+          const nullable = { source: null, note: null };
+          const rows = [distinct, recent, distinct, accented, decomposed, nullable];
+          const inputFor = (localDate: string) => [csvHeader, ...rows.map((row) => serializeCsvRow({
+            ...row, localDate, type: "EXPENSE", categoryName: category.name, subcategoryName: null, amount: "12.30",
+          }))].join("\n");
+
+          for (const transport of ["web", "native"] as const) {
+            const localDate = transport === "web" ? "2026-03-05" : "2026-03-06";
+            const csv = inputFor(localDate);
+            const native = transport === "native" ? await stage(owner.token, csv) : null;
+            const web = transport === "web" ? await stageWeb(csv) : null;
+            const since = new Date(native?.previewAt ?? web!.previewAt);
+            const seed = { userId: owner.userId, categoryId: category.id, type: "EXPENSE" as const, localDate, amount: "12.30" };
+            const storedBefore = await prisma.transaction.createManyAndReturn({ data: [
+              { ...seed, ...recent, createdAt: since },
+              { ...seed, ...accented, createdAt: since },
+              { ...seed, source: "", note: "", createdAt: since },
+              { ...seed, ...distinct, createdAt: new Date(since.getTime() - 1) },
+            ], select: { id: true } });
+            const counts = { importedCount: 3, skippedDuplicateCount: 3, createdCategoryCount: 0, createdSubcategoryCount: 0 };
+            if (native) {
+              const idempotencyKey = randomUUID();
+              const result = await command(owner.token, "confirm", native, idempotencyKey);
+              const recorded = { status: "recorded", ...counts, importedMonth: "2026-03" };
+              assert.deepEqual((await result.json()).data, recorded);
+              assert.deepEqual((await (await command(owner.token, "confirm", native, idempotencyKey)).json()).data, recorded);
+            } else {
+              assert.deepEqual(await web!.confirm(), counts);
+            }
+            const inserted = await prisma.transaction.findMany({
+              where: { userId: owner.userId, localDate, id: { notIn: storedBefore.map(({ id }) => id) } },
+              select: { source: true, note: true, amount: true },
+            });
+            assert.deepEqual(inserted.map(({ amount }) => amount.toFixed(2)), ["12.30", "12.30", "12.30"]);
+            assert.equal(inserted.filter(({ source, note }) => source === distinct.source && note === distinct.note).length, 2);
+            assert.equal(inserted.filter(({ source, note }) => source === decomposed.source && note === decomposed.note).length, 1);
+          }
+
+          const overlapCsv = inputFor("2026-03-07");
+          const overlapWeb = await stageWeb(overlapCsv);
+          const overlapNative = await stage(owner.token, overlapCsv);
+          const overlapKey = randomUUID();
+          const [webCounts, mobileResult] = await Promise.all([overlapWeb.confirm(),
+            command(owner.token, "confirm", overlapNative, overlapKey)]);
+          const { data: mobileCounts } = await mobileResult.json();
+          assert.equal(webCounts.importedCount + mobileCounts.importedCount, rows.length);
+          assert.equal(webCounts.skippedDuplicateCount + mobileCounts.skippedDuplicateCount, rows.length);
+          assert.equal(await prisma.transaction.count({ where: { userId: owner.userId, localDate: "2026-03-07" } }), rows.length);
+
+          const interrupted = await stage(owner.token, inputFor("2026-03-08"));
+          const interruptedKey = randomUUID();
+          let outcomeInserted = false;
+          let commitAcknowledgmentDropped = false;
+          const disconnected = await ownedPool(fixture, { query: async (sql, _pid, forward) => {
+            const result = await forward();
+            if (sql.includes('INSERT INTO "MobileImportOutcome"')) outcomeInserted = true;
+            if (outcomeInserted && sql === "COMMIT" && !commitAcknowledgmentDropped) {
+              commitAcknowledgmentDropped = true;
+              throw new Error("Synthetic connection loss after PostgreSQL acknowledged COMMIT");
+            }
+            return result;
+          } });
+          const lost = await command(owner.token, "confirm", interrupted, interruptedKey, disconnected);
+          assert.equal(commitAcknowledgmentDropped, true);
+          assert.equal(lost.status, 503);
+          const recovered = { status: "recorded", importedCount: rows.length, skippedDuplicateCount: 0,
+            createdCategoryCount: 0, createdSubcategoryCount: 0, importedMonth: "2026-03" };
+          assert.deepEqual((await (await command(owner.token, "reconcile", {}, interruptedKey)).json()).data, recovered);
+          assert.deepEqual((await (await command(owner.token, "confirm", interrupted, interruptedKey)).json()).data, recovered);
+          assert.equal(await prisma.transaction.count({ where: { userId: owner.userId, localDate: "2026-03-08" } }), rows.length);
 
           const failing = await stage(other.token, "date,type,category,amount,subcategory\n2026-02-28,EXPENSE,Rollback,5.00,Trial\n",
             (input) => [{ key: input.categoriesToResolve[0].key, action: "create", createName: "Rollback" }]);

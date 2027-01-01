@@ -673,7 +673,14 @@ Category handling rules:
 
 Duplicate handling rules:
 
-- avoid duplicate creation within the same import confirmation flow
+- During confirmation, count matching records in the same account created
+  from the preview timestamp onward on the submitted ledger dates. Each
+  matching record can suppress one submitted row.
+- Compare the type, local date, two-decimal amount, resolved category and
+  subcategory IDs, Source and Note as separate fields. Treat absent optional
+  values as empty for this comparison. Literal pipes are part of their field.
+- Native confirmation and reconciliation bind to a durable operation key.
+  Keep this request binding separate from duplicate comparison.
 - do not implement fuzzy historical dedupe in this phase
 
 Import persistence rule:
